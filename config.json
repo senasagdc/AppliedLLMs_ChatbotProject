@@ -1,0 +1,26 @@
+{
+  "name": "BAU Yönetmelik Asistanı",
+  "source": {
+    "path": "data/bau_yonetmelik.pdf",
+    "title": "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği"
+  },
+  "chunking": {
+    "maxTokens": 300,
+    "overlap": 50,
+    "contextMaxTokens": 60,
+    "stripAmendmentNotes": true
+  },
+  "embedding": {
+    "model": "intfloat/multilingual-e5-base",
+    "backend": "sentence-transformers",
+    "hfProvider": "hf-inference",
+    "onnxRepo": "Xenova/multilingual-e5-base",
+    "onnxFile": "onnx/model_quantized.onnx",
+    "passagePrefix": "passage: ",
+    "queryPrefix": "query: ",
+    "batchSize": 32
+  },
+  "retrieval": {
+    "topK": 5
+  }
+}
