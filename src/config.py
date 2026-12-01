@@ -47,6 +47,21 @@ def load_config() -> Config:
         raise ConfigError(f"config.json okunamadı: {e}") from e
 
 
+def load_env(path: Path = ROOT / ".env") -> None:
+    """.env'deki KEY=VALUE satırlarını ortam değişkenlerine yükler (zaten tanımlı olanları ezmez).
+    Anahtarlar kodda değil .env'de durur; .env git'e girmez."""
+    import os
+
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
 def rel(path: Path) -> str:
     """Çıktılarda kısa yol göstermek için."""
     try:

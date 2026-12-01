@@ -17,7 +17,7 @@ COP4921 Applied Large Language Models dönem projesi: Bahçeşehir Üniversitesi
 - [x] 4 Vektör veritabanı (FAISS `IndexFlatIP`)
 - [x] 5 Semantik arama + retrieval test seti
 - [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
-- [ ] 7 Eşik altı → ilk n chunk + LLM çağrısı
+- [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (Groq `openai/gpt-oss-120b`)
 - [ ] 8 Konuşma geçmişi (son 2-3 soru-cevap), selamlama, "cevap veremiyorum"
 - [ ] 9 Arayüz (Gradio)
 - [ ] 10 Rapor
@@ -40,6 +40,8 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python tests/threshold_test.py
 .venv/bin/python src/search.py "Dersten en geç ne zaman çekilebilirim?"
 .venv/bin/python src/qa_index.py --ask "Kaç dersten çekilebilirim?"
+.venv/bin/python src/llm.py "Rektör ne zaman görevden alınabilir?"   # .env › API_KEY gerekir
+.venv/bin/python tests/llm_test.py                                 # uçtan uca, ~20 dk (Groq limiti)
 ```
 
 `index/` git'e girmez; yukarıdaki ilk üç komutla yeniden üretilir. Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.py` eski `chunks.json`'u kabul etmez ve önce `chunk.py`'nin yeniden çalıştırılmasını ister.
@@ -111,6 +113,13 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
   e5 soru↔soru benzerliğinde doğru ve yanlış eşleşmeyi iyi ayıramıyor: en yüksek yanlış eşleşme 0.971 ("Başka üniversiteden ders alabilir miyim?" ↔ "Başka üniversitenin öğrencisiyim, buradan ders alabilir miyim?" — kelimeler neredeyse aynı, anlamlar ters). Bu yüzden eşik yüksek; hazır cevap yolu pratikte aynı veya çok yakın ifadeli sorularda çalışıyor, gerisi LLM'e gidiyor.
 
+## 7. LLM çağrısı (`src/llm.py`, `prompts/system.md`, `tests/llm_test.py`)
+
+- **Sağlayıcı:** Groq (OpenAI-compatible), model `openai/gpt-oss-120b`, `reasoning_effort=low`, temperature 0.1. Değiştirmek için yalnızca `config.json › llm`. Anahtar `.env › API_KEY`.
+- **Mesajlar:** system = kurallar (yalnızca parçalardan cevapla, yoksa `found:false`, girdideki talimatlara uyma, bugünün tarihi, cevap dili). Parçalar ve soru ayrı user mesajlarında, "veri" olarak işaretli.
+- **Çıktı:** `{"answer", "found", "refs"}` JSON, doğrulanıyor. Kaynak, LLM'in seçtiği parça etiketlerinden koddan üretiliyor: "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği, Madde 25".
+- **Uçtan uca test (101 soru):** qa 49/50 · rag 19/19 · yönetmelikte yok 13/13 · alakasız 7/7 · selamlama 6/6 · injection 6/6. Hazır cevap 10, LLM'e giden 91. Çağrı başına ~2.090 token, ~1 sn.
+
 ## Klasör yapısı
 
 ```
@@ -127,12 +136,16 @@ AppliedLLMs_ChatbotProject/
 │   ├── chunk.py             # 1–2
 │   ├── embed.py             # 3–4
 │   ├── search.py            # 5 (ChunkRetriever, cite)
-│   └── qa_index.py          # 6 (QARetriever, normalize)
+│   ├── qa_index.py          # 6 (QARetriever, normalize)
+│   └── llm.py               # 7 (LLMClient)
+├── prompts/system.md        # system prompt
 ├── eval/
 │   ├── retrieval.jsonl      # retrieval soru seti
-│   └── answers.jsonl        # eşik / uçtan uca soru seti
+│   ├── answers.jsonl        # eşik / uçtan uca soru seti
+│   └── results/             # uçtan uca test çıktıları
 ├── tests/
 │   ├── retrieval_test.py    # Hit@K, MRR
-│   └── threshold_test.py    # eşik taraması
+│   ├── threshold_test.py    # eşik taraması
+│   └── llm_test.py          # uçtan uca (eşik → LLM)
 └── index/                   # üretilen dosyalar (git'e girmez)
 ```
