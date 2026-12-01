@@ -4,6 +4,16 @@ COP4921 Applied Large Language Models (BAU, 2026-27 Güz) dönem projesi. Konu: 
 
 **Repo:** https://github.com/senasagdc/AppliedLLMs_ChatbotProject · **Son teslim: 6 Aralık 2026** (kod + rapor, Teams üzerinden).
 
+## Kaldığımız yer (01.12.2026)
+
+- **Bitti:** PDF → chunking (86 chunk) → e5-base embedding → FAISS → retrieval testi (**Hit@3 1.000**, MRR 0.948). Adım 0 tamam.
+- **Sıradaki iş: adım 1, soru-cevap veri seti** (`data/qa.xlsx` + `eval/answers.jsonl`), ayrıntı aşağıda "Sıradaki adımlar"da. `requirements.txt`'ye `openpyxl` bu adımda eklenecek; `openai` ve `gradio` ilgili adımlarda.
+- **Çalıştırma:** artık **yerelde**. Proje kökünde `.venv` (sentence-transformers + torch, 1.2 GB), model `~/.cache/huggingface`'te (1.1 GB). Komutlar `.venv/bin/python src/chunk.py`, `src/embed.py`, `tests/retrieval_test.py`. `index/` git'e girmiyor; gerekirse bu üç komutla yeniden üretilir (~10 sn). Colab notebook teslim/yedek olarak duruyor, aynı kodu GitHub'dan çekip çalıştırıyor.
+- **Disk çok dolu** (~3.5 GB boş). Yeni büyük paket kurmadan önce boyutuna bak; kurulumdan sonra `pip cache purge`. Proje bitince `.venv` ve model cache silinecek.
+- **Kod yapısı:** `src/chunk.py`, `src/embed.py`, `src/search.py` (`ChunkRetriever`), `src/config.py`. Ayrı embedder yok: `embed.py`/`search.py` `SentenceTransformer`'ı doğrudan kullanıyor. `ChunkRetriever(model=...)` dışarıdan model alabiliyor; soru-cevap indeksi aynı modeli paylaşacak.
+- **Eşik için not:** e5 skorları dar aralıkta (≈0.80–0.86), hocanın 0.98 eşiği bu modelde anlamsız. Eşik, soru-cevap setindeki doğru/yanlış eşleşme skor dağılımına bakılarak seçilecek.
+- **Git kuralları:** commit mesajlarında yapay zekâ adı/Co-Authored-By yok. `--amend` ve force push yok (bir kerelik istisna: 01.12'de commit mesajları temizlendi). Commit'ten önce notebook çıktıları temizlenir.
+
 ## Hocanın istekleri → durum
 
 | # | İstek | Durum |
