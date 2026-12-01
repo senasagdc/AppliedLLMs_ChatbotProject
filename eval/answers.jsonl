@@ -67,6 +67,9 @@
 {"question": "Enstitü kurulu kimlerden oluşur?", "expect": "rag", "source": "ana", "articles": [21]}
 {"question": "Teknik ve destek hizmetleri müdürlüğü ne yapar?", "expect": "rag", "source": "ana", "articles": [35]}
 {"question": "Hukuk müşavirliği hangi birime bağlıdır?", "expect": "rag", "source": "ana", "articles": [42]}
+{"question": "Hastalık yüzünden finale giremezsem ne olur?", "expect": "rag", "source": "egitim", "articles": [23]}
+{"question": "Raporluyken ara sınava giremedim, ne olur?", "expect": "rag", "source": "egitim", "articles": [23]}
+{"question": "Finale geç kaldım, bütünlemeye girebilir miyim?", "expect": "rag", "source": "egitim", "articles": [23]}
 {"question": "Yurt başvurusu nasıl yapılır?", "expect": "not_found"}
 {"question": "Kütüphane kaçta kapanıyor?", "expect": "not_found"}
 {"question": "Yemekhane ücretli mi?", "expect": "not_found"}

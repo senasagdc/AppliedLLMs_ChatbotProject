@@ -37,7 +37,7 @@
     "provider": "groq",
     "baseUrl": "https://api.groq.com/openai/v1",
     "model": "openai/gpt-oss-120b",
-    "reasoningEffort": "low",
+    "reasoningEffort": "medium",
     "apiKeyEnv": "API_KEY",
     "temperature": 0.1,
     "maxTokens": 700,
