@@ -1,8 +1,13 @@
 # BAU Yönetmelik Asistanı
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/senasagdc/AppliedLLMs_ChatbotProject/blob/main/colab.ipynb)
+COP4921 Applied Large Language Models dönem projesi: Bahçeşehir Üniversitesi yönetmelikleri hakkında soru-cevap chatbotu. Durum, kararlar ve sıradaki adımlar: [PROJECT.md](PROJECT.md).
 
-COP4921 Applied Large Language Models dönem projesi: **Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği** hakkında soru-cevap chatbotu. Durum, kararlar ve sıradaki adımlar: [PROJECT.md](PROJECT.md).
+**Kaynak belgeler** (`config.json › sources`):
+
+| id | Belge | Kullanılan kısım |
+|---|---|---|
+| `egitim` | Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği (`data/bau_yonetmelik.pdf`) | tamamı, 43 madde |
+| `ana` | Bahçeşehir Üniversitesi Ana Yönetmeliği (`data/bau_anayonetmelik.pdf`) | s. 1-8 (Türkçe metin; s. 9-21 İngilizce çevirisi alınmıyor), 50 madde |
 
 ## Durum
 
@@ -11,102 +16,123 @@ COP4921 Applied Large Language Models dönem projesi: **Bahçeşehir Üniversite
 - [x] 3 Embedding (`intfloat/multilingual-e5-base`)
 - [x] 4 Vektör veritabanı (FAISS `IndexFlatIP`)
 - [x] 5 Semantik arama + retrieval test seti
-- [ ] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
+- [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
 - [ ] 7 Eşik altı → ilk n chunk + LLM çağrısı
 - [ ] 8 Konuşma geçmişi (son 2-3 soru-cevap), selamlama, "cevap veremiyorum"
 - [ ] 9 Arayüz (Gradio)
 - [ ] 10 Rapor
 
-`data/bau_yonetmelik.pdf → index/chunks.json → index/chunks.faiss + index/chunks_meta.json`
+```
+data/*.pdf   → src/chunk.py    → index/chunks.json → src/embed.py → index/chunks.faiss + chunks_meta.json
+data/qa.xlsx → src/qa_index.py → index/qa.faiss + qa_meta.json
+```
 
 ## Çalıştırma
 
-Proje Google Colab'de çalışıyor.
+Yerelde, proje kökündeki sanal ortamla:
 
-1. Yukarıdaki **Open in Colab** düğmesine tıkla. Notebook GitHub'dan açılır ve projeyi kendisi çeker.
-2. **Çalışma zamanı → Tümünü çalıştır.** Kurulum, chunking, embedding, FAISS ve test sırayla çalışır (~2-3 dk).
-3. Son hücrede `ara("…")` ile soru sorup en yakın maddeleri görebilirsin.
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python src/chunk.py          # PDF'ler → chunk'lar
+.venv/bin/python src/embed.py          # chunk'lar → FAISS
+.venv/bin/python src/qa_index.py       # soru-cevap seti → FAISS
+.venv/bin/python tests/retrieval_test.py
+.venv/bin/python tests/threshold_test.py
+.venv/bin/python src/search.py "Dersten en geç ne zaman çekilebilirim?"
+.venv/bin/python src/qa_index.py --ask "Kaç dersten çekilebilirim?"
+```
 
-Colab oturumu kapanınca oluşturulan dosyalar silinir. Notebook'u baştan çalıştırmak yeterli.
-
-Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.py` eski `chunks.json`'u kabul etmez ve önce `chunk.py`'nin yeniden çalıştırılmasını ister.
+`index/` git'e girmez; yukarıdaki ilk üç komutla yeniden üretilir. Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.py` eski `chunks.json`'u kabul etmez ve önce `chunk.py`'nin yeniden çalıştırılmasını ister.
 
 ## 1. Metin hazırlığı (`src/chunk.py`)
 
-- PDF **pdfplumber** ile okunuyor. `pdftotext` iki yana yaslı satırlarda kelimeleri alt alta dağıtıyor ve not tablosunun sırasını bozuyordu, pdfplumber ikisini de düzgün çıkardı. Belgede sayfa numarası, üst bilgi veya alt bilgi yok.
-- **Yapı:** Bölüm (`İKİNCİ BÖLÜM`) > Madde (`MADDE 7 –`, başlığı bir üst satırda) > fıkra `(1)` > bent `a)`. 6 bölüm, 43 madde. Madde ve fıkra numaralarının sıralı olduğu kontrol ediliyor.
+- PDF **pdfplumber** ile okunuyor. `pdftotext` iki yana yaslı satırlarda kelimeleri alt alta dağıtıyor ve not tablosunun sırasını bozuyordu, pdfplumber ikisini de düzgün çıkardı. Belgelerde sayfa numarası, üst bilgi veya alt bilgi yok.
+- **Yapı:** Bölüm (`İKİNCİ BÖLÜM`) > Madde (`MADDE 7 –` / Ana Yönetmelik'te `Madde 7 -`, başlığı bir üst satırda) > fıkra `(1)` > bent `a)`. Ana Yönetmelik'te fıkralar numarasız. Madde ve fıkra numaralarının sıralı olduğu kontrol ediliyor.
 - **Satır birleştirme:** PDF satır sonları birleştiriliyor. Yeni satır yalnızca fıkra ve bent başlarında başlıyor. Satır sonundaki tire korunuyor (`eğitim-` + `öğretim` → `eğitim-öğretim`).
-- **Değişiklik notları:** `(Değişik:RG-1/3/2020-31055)`, `(Ek cümle:RG-…)` gibi 43 not metinden çıkarılıp chunk metadata'sına (`amendments`) yazılıyor. Bu notlar anlam taşımıyor ama embedding'i kirletiyor. Satır sonunda bölünmüş notlar önce birleştiriliyor. Mülga bent (16. madde, ç bendi) atlanıyor.
-- **Tekrarlanan cümle:** 19. maddede resmî metin aynı cümleyi art arda iki kez yazıyor ("Dönem sonu sınavlarına alınan öğrencilere NA notu verilemez."). Art arda gelen aynı cümle teke indiriliyor.
-- **Tablo:** 26. maddedeki not tablosu iki satır olarak çıkıyor (harfler + katsayılar). Bu tablo `A = 4,00; A- = 3,67; …` biçiminde tek cümleye çevriliyor. Böylece "B+ kaç katsayı?" sorusu doğru chunk'ı buluyor.
-- **Belge sonu:** dipnotlar atlanıyor. Resmî Gazete yayım ve değişiklik tablosu tek bir bilgi chunk'ı oluyor (`yayim-0`). "Yönetmelik ne zaman değişti?" gibi sorular bu chunk'ı buluyor.
+- **Değişiklik notları:** `(Değişik:RG-1/3/2020-31055)`, `(Değişik: RG 21.08.2002-24853 RG)` gibi notlar (eğitimde 43, anada 3) metinden çıkarılıp chunk metadata'sına (`amendments`) yazılıyor. Bu notlar anlam taşımıyor ama embedding'i kirletiyor. Mülga bentler (eğitim 16/ç, ana 47/b) atlanıyor.
+- **Tekrarlanan cümle:** eğitim yönetmeliğinin 19. maddesinde resmî metin aynı cümleyi art arda iki kez yazıyor. Art arda gelen aynı cümle teke indiriliyor.
+- **Tablo:** 26. maddedeki not tablosu `A = 4,00; A- = 3,67; …` biçiminde tek cümleye çevriliyor. Böylece "B+ kaç katsayı?" sorusu doğru chunk'ı buluyor.
+- **Belge sonu:** dipnotlar atlanıyor. Resmî Gazete yayım ve değişiklik tablosu her belge için tek bir bilgi chunk'ı oluyor (`egitim-yayim-0`, `ana-yayim-0`).
 
 ## 2. Chunking
 
 - **Birim madde.** Bir chunk iki maddeyi asla karıştırmıyor.
-- **Etiket:** her chunk başlık yoluyla başlıyor: `DÖRDÜNCÜ BÖLÜM – … > MADDE 25 – Dersten çekilme`. Chunk tek başına okunduğunda da nereye ait olduğu belli oluyor.
+- **Etiket:** her chunk belge adı ve başlık yoluyla başlıyor: `Eğitim-Öğretim ve Sınav Yönetmeliği > DÖRDÜNCÜ BÖLÜM – … > MADDE 25 – Dersten çekilme`. İki belgede de aynı numaralı maddeler var; belge adı embedding'in onları ayırmasına yardım ediyor.
+- **Kaynak metadata'sı:** `source` (`egitim`/`ana`), `document` (belgenin tam adı), `file`. Chunk id'leri `egitim-madde-25-0`, `ana-madde-6-0`. Çıktıda kaynak belgenin tam adıyla gösterilir: "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6" (`search.cite`).
 - **Bölme:** 300 token'ı aşan madde önce fıkra sınırlarından bölünüyor. Fıkra da sığmazsa bent, o da sığmazsa cümle ve kelime sınırlarından bölünüyor.
-- **Bağlam:** bölünen bir fıkranın bent parçaları, fıkranın bentleri tanıtan giriş cümlesiyle başlıyor. Böylece bent bağlamsız kalmıyor. Bentsiz uzun bir fıkra cümle sınırından bölünürse devam parçası yalnızca `(1) …` ile başlıyor:
+- **Bağlam:** bölünen bir fıkranın bent parçaları, fıkranın bentleri tanıtan giriş cümlesiyle başlıyor:
   ```
   … > MADDE 25 – Dersten çekilme
   (2) … Öğrencilerin bu şekilde dersten çekilmelerinde aşağıdaki kurallar uygulanır:
   a) Bir öğrenci, ön lisans ve lisans öğretim programının ilk yılına ait derslerden çekilemez.
   ```
-- **Token:** sayım embedding modelinin kendi tokenizer'ıyla yapılıyor. e5, 512 token'dan sonrasını hata vermeden kesiyor ve Türkçede karakter sayısı token sayısını tutmuyor. Sınır 300 token, başlık yolu dahil. `passage:` öneki ve özel tokenlar için yeterli pay kalıyor.
-- **Overlap:** 50 token, yalnızca bölünen maddelerde. Yeni parçaya önceki parçanın son fıkrası, bendi ya da cümlesi taşınıyor.
-- **Kontroller:** sınırı aşan chunk, tekrarlanan id ya da metin kaybı varsa dosya yazılmıyor. Her parçanın en az bir chunk'ta yer aldığı ve sıranın korunduğu doğrulanıyor.
-- **Sonuç:** 86 chunk, 41–296 token (medyan 213). 22 madde bölündü. En uzun madde 10. madde (Ücretler), 6 parçaya bölündü. Bütün chunk'lar `index/chunks_preview.md`'de görülebilir.
+- **Token:** sayım embedding modelinin kendi tokenizer'ıyla yapılıyor. e5, 512 token'dan sonrasını hata vermeden kesiyor ve Türkçede karakter sayısı token sayısını tutmuyor. Sınır 300 token, başlık yolu dahil.
+- **Overlap:** 50 token, yalnızca bölünen maddelerde.
+- **Kontroller:** sınırı aşan chunk, tekrarlanan id ya da metin kaybı varsa dosya yazılmıyor.
+- **Sonuç:** 146 chunk. Eğitim: 90 chunk (54–300 token, medyan 217), 23 madde bölündü. Ana: 56 chunk (42–279 token, medyan 127), 5 madde bölündü. Bütün chunk'lar `index/chunks_preview.md`'de.
 
 ## 3. Embedding (`src/embed.py`)
 
-- **Model:** `intfloat/multilingual-e5-base`. 768 boyutlu, 512 token sınırlı, Türkçe destekli ve ücretsiz.
-- **Kütüphane:** `sentence-transformers`. `embed.py` ve `search.py` modeli doğrudan yüklüyor: `SentenceTransformer(model).encode(metinler, normalize_embeddings=True)`. 86 chunk ~4 sn.
-- **Neden ONNX değil:** torch kurmamak için e5-base'in int8 ONNX sürümü de denendi. int8 modelde bir cümlenin vektörü aynı batch'teki diğer cümlelere göre değişiyordu (aynı soru için cosine ≈ 0.97) ve sonuçlar tam modelden kötüydü (Hit@3 0.966 / 1.000). Tam modelde aynı metin her zaman aynı vektörü veriyor (cosine 1.0).
-- **Neden large değil:** `multilingual-e5-large` da denendi. Ücretsiz Hugging Face Inference API bu model için `402 Payment Required` döndü. Yerel kurulumu ise torch ile birlikte ~3 GB tutuyor. Base sürüm aynı tokenizer'ı (XLM-R) kullandığı için chunk'lar değişmiyor.
-- **Önekler:** chunk'lara `passage: `, sorulara `query: ` ekleniyor. E5 bu öneklerle eğitildi, önek olmadan kalite belirgin şekilde düşüyor.
-- **Kontroller:** kaydetmeden önce şunlar doğrulanıyor:
-  - `chunks.json` bu modelin tokenizer'ıyla üretilmiş mi,
-  - önek dahil hiçbir chunk 512 token'ı aşmıyor mu,
-  - vektör sayısı chunk sayısına eşit mi,
-  - NaN değer var mı, her vektörün normu 1 mi.
-
-  Biri başarısızsa hiçbir dosya yazılmıyor.
+- **Model:** `intfloat/multilingual-e5-base`. 768 boyutlu, 512 token sınırlı, Türkçe destekli ve ücretsiz. `sentence-transformers` ile yerelde çalışıyor.
+- **Neden ONNX değil:** int8 ONNX sürümünde bir cümlenin vektörü aynı batch'teki diğer cümlelere göre değişiyordu ve sonuçlar tam modelden kötüydü (Hit@3 0.966 / 1.000).
+- **Neden large değil:** `multilingual-e5-large` ücretsiz HF Inference API'de `402 Payment Required` döndü; yerel kurulumu ~3 GB.
+- **Önekler:** chunk'lara `passage: `, sorulara `query: ` ekleniyor.
+- **Kontroller:** tokenizer uyumu, 512 token sınırı, vektör sayısı, NaN, norm. Biri başarısızsa dosya yazılmıyor.
 
 ## 4. Vektör veritabanı
 
-- **FAISS `IndexFlatIP`** (`faiss-cpu`): kesin arama. Vektörler normalize olduğu için iç çarpım cosine benzerliğine eşit. Puan 1'e yaklaştıkça benzerlik artıyor.
-- **Neden flat:** ~90 vektörde yaklaşık arama (HNSW, IVF) hız kazandırmıyor, yalnızca sonuç kaçırma riski getiriyor.
-- **Dosyalar:** vektörler `index/chunks.faiss`'te, metin ve metadata `index/chunks_meta.json`'da. Vektör `i`, `chunks[i]`'ye karşılık geliyor.
-- **Kontrol:** diskten geri okunan indeksin ilk `topK` sonucu, numpy ile yapılan kesin aramayla karşılaştırılıyor. Uyum 1.000 çıkmalı.
+- **FAISS `IndexFlatIP`** (`faiss-cpu`): kesin arama. Vektörler normalize olduğu için iç çarpım = cosine benzerliği.
+- **Neden flat:** ~150 vektörde yaklaşık arama (HNSW, IVF) hız kazandırmıyor, yalnızca sonuç kaçırma riski getiriyor.
+- **Kontrol:** diskten geri okunan indeksin ilk `topK` sonucu numpy kesin aramasıyla karşılaştırılıyor (uyum 1.000).
 
 ## 5. Arama ve test (`src/search.py`, `tests/retrieval_test.py`)
 
-- `ChunkRetriever.search(soru, k)` en yakın k chunk'ı puanı ve metadata'sıyla döndürüyor. Chatbotun "ilk n satır" adımı bunu kullanacak.
-- `eval/retrieval.jsonl`: 29 öğrenci sorusu ve her birinin doğru madde numarası. Ölçüler: Hit@1/3/5 ve MRR.
-- **Sonuç (e5-base):**
+- `ChunkRetriever.search(soru, k)` en yakın k chunk'ı puanı ve metadata'sıyla döndürüyor ("ilk n satır" adımı).
+- `eval/retrieval.jsonl`: 45 soru (eğitim 29, ana 16), her biri için doğru belge + madde. Cevap başka belgede de geçiyorsa `"egitim:10"` gibi yazılıyor.
 
-  | Hit@1 | Hit@3 | Hit@5 | MRR |
-  |---|---|---|---|
-  | 0.897 | 1.000 | 1.000 | 0.948 |
+  | | Hit@1 | Hit@3 | Hit@5 | MRR |
+  |---|---|---|---|---|
+  | eğitim (29) | 0.862 | 1.000 | 1.000 | 0.920 |
+  | ana (16) | 0.812 | 0.875 | 0.938 | 0.851 |
 
-  Bütün sorularda doğru madde ilk 3'te. İlk sırada çıkmayan 3 soru var; bunlarda ilk sırayı aynı konuya değinen başka bir madde alıyor (ör. "NA notu ne anlama gelir?" → NA'nın verildiği durumu anlatan 19. madde, tanım 26. maddede).
-- Skorlar dar bir aralıkta (doğru ve yanlış sonuçlar ≈ 0.80–0.86); ilk sıralar arasındaki fark çoğu zaman binde birler düzeyinde. Soru-cevap eşiği seçilirken bu dikkate alınacak.
+  Ana'da iki kaçak: "Fahri akademik unvanları kim verir?" (28. sıra; cevap Senato'nun uzun görev listesinde tek bent) ve "Öğrencilerin çıkarılmasına hangi kurul karar verir?" (4. sıra; fakülte kurulu / yönetim kurulu chunk'ları çok benzer).
+
+## 6. Soru-cevap seti ve eşik (`src/qa_index.py`, `tests/threshold_test.py`)
+
+- `data/qa.xlsx` sütunları `id, soru, cevap, kaynak, madde`. Aynı `id` = aynı cevabın farklı ifadeleri. 144 cevap grubu, 329 soru (eğitim 116 grup, ana 28 grup). İki belgeye dayanan cevapta `kaynak: egitim; ana`, `madde: 41, 42, 43; 49, 50`.
+- Yalnızca **sorular** embed ediliyor (soru ↔ soru, iki tarafa da `query: `). Embed etmeden önce metin normalize ediliyor: Türkçe küçük harf (I→ı, İ→i), noktalama silinir. Böylece "ön lisans kaç yıl" ile "Ön lisans kaç yıl?" aynı skoru (1.000) alıyor.
+- **Eşik 0.973** (`config.json › qa.threshold`). `eval/answers.jsonl` (101 soru: hazır cevap almalı, LLM'e gitmeli, yönetmelikte yok, alakasız, selamlama, injection) + veri setinde biri-hariç testi:
+
+  | Eşik | doğru hazır cevap (50 test sorusu) | yanlış hazır cevap |
+  |---|---|---|
+  | 0.970 | 11 | 3 |
+  | **0.973** | **10** | **0** |
+  | 0.980 | 6 | 0 |
+
+  e5 soru↔soru benzerliğinde doğru ve yanlış eşleşmeyi iyi ayıramıyor: en yüksek yanlış eşleşme 0.971 ("Başka üniversiteden ders alabilir miyim?" ↔ "Başka üniversitenin öğrencisiyim, buradan ders alabilir miyim?" — kelimeler neredeyse aynı, anlamlar ters). Bu yüzden eşik yüksek; hazır cevap yolu pratikte aynı veya çok yakın ifadeli sorularda çalışıyor, gerisi LLM'e gidiyor.
 
 ## Klasör yapısı
 
 ```
 AppliedLLMs_ChatbotProject/
-├── colab.ipynb              # Colab'de uçtan uca çalıştırma
 ├── PROJECT.md               # durum, karar günlüğü, sıradaki adımlar
-├── config.json              # tüm ayarlar
+├── config.json              # tüm ayarlar (kaynaklar, chunking, model, eşik)
 ├── requirements.txt
-├── data/bau_yonetmelik.pdf
+├── data/
+│   ├── bau_yonetmelik.pdf     # egitim
+│   ├── bau_anayonetmelik.pdf  # ana
+│   └── qa.xlsx                # soru-cevap seti
 ├── src/
 │   ├── config.py            # config.json + yollar
 │   ├── chunk.py             # 1–2
 │   ├── embed.py             # 3–4
-│   └── search.py            # 5 (ChunkRetriever)
-├── eval/retrieval.jsonl     # retrieval soru seti
-├── tests/retrieval_test.py  # Hit@K, MRR
+│   ├── search.py            # 5 (ChunkRetriever, cite)
+│   └── qa_index.py          # 6 (QARetriever, normalize)
+├── eval/
+│   ├── retrieval.jsonl      # retrieval soru seti
+│   └── answers.jsonl        # eşik / uçtan uca soru seti
+├── tests/
+│   ├── retrieval_test.py    # Hit@K, MRR
+│   └── threshold_test.py    # eşik taraması
 └── index/                   # üretilen dosyalar (git'e girmez)
 ```

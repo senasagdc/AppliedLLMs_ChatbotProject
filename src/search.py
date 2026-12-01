@@ -61,6 +61,13 @@ class ChunkRetriever:
         return self.index.search(self.embed_queries(questions), self.index.ntotal)
 
 
+def cite(hit: dict) -> str:
+    """Kaynak gösterimi: "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6"."""
+    md = hit["metadata"]
+    where = f"Madde {md['article']}" if md.get("article") else md.get("title", "")
+    return f"{md.get('document', md.get('source', ''))}, {where}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Yönetmelik chunk'larında semantik arama.")
     ap.add_argument("question")
@@ -73,9 +80,7 @@ def main() -> int:
         return 1
     print(f"Soru: {args.question}\n")
     for hit in retriever.search(args.question, args.top):
-        md = hit["metadata"]
-        where = f"MADDE {md['article']}" if md.get("article") else md.get("title", "")
-        print(f"#{hit['rank']}  {hit['score']:.4f}  {hit['id']}  ({where}, sayfa {md.get('pages')})")
+        print(f"#{hit['rank']}  {hit['score']:.4f}  {hit['id']}  ({cite(hit)}, sayfa {hit['metadata'].get('pages')})")
         body = hit["text"].split("\n", 1)[-1]
         print("    " + (body[:220] + "…" if len(body) > 220 else body).replace("\n", "\n    ") + "\n")
     return 0

@@ -46,16 +46,20 @@ Counter = Callable[[str], int]
 LOWER = "a-zçğıöşü"
 UPPER = "A-ZÇĞİÖŞÜ"
 CHAPTER_RE = re.compile(rf"^([{UPPER}]+)\s+BÖLÜM$")
-ARTICLE_RE = re.compile(r"^MADDE\s+(\d+)\s*[–-]\s*(.*)$")
+ARTICLE_RE = re.compile(r"^(?:MADDE|Madde)\s+(\d+)\s*[–-]\s*(.*)$")   # Ana Yönetmelik "Madde 5 -" yazıyor
 PARA_RE = re.compile(r"^\((\d{1,2})\)\s")
 ITEM_RE = re.compile(rf"^([{LOWER}])\)\s?")
 FOOTNOTE_LINE_RE = re.compile(r"^_{5,}$")
+# Ana Yönetmelik'te dipnot çizgisi yok; belge sonu doğrudan Resmî Gazete tablosuyla başlıyor
+GAZETTE_TABLE_RE = re.compile(r"^Yönetmeliğin Yayımlandığı Resm")
 # (Değişik:RG-1/3/2020-31055)  (Ek cümle:RG-…)  (Değişik ibare:RG-…)  (Mülga:RG-…)  ardından olası dipnot "(1)"
-AMEND_RE = re.compile(rf"\((Değişik|Ek|Mülga)(?:\s+([{LOWER}]+))?:\s*RG-?\s*(\d{{1,2}}/\d{{1,2}}/\d{{4}}-\d+)\)(?:\(\d\))?")
+# Ana Yönetmelik biçimi: (Değişik: RG 21.08.2002-24853 RG)
+AMEND_RE = re.compile(rf"\((Değişik|Ek|Mülga)(?:\s+([{LOWER}]+))?:\s*RG-?\s*"
+                      rf"(\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{4}}-\d+)(?:\s*RG)?\)(?:\(\d\))?")
 AMEND_OPEN_RE = re.compile(r"\((?:Değişik|Ek|Mülga)[^)]*$")       # satır sonunda kapanmamış not
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.;:])\s+")
 NUMBER_CELL_RE = re.compile(r"^\d+,\d+$")
-GAZETTE_RE = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})\s+(\d{5})")
+GAZETTE_RE = re.compile(r"(\d{1,2}[/.]\d{1,2}[/.]\d{4})\s+(\d{5})")
 
 
 # ---------------------------------------------------------------- token sayımı
@@ -84,12 +88,16 @@ class Line:
     page: int
 
 
-def read_pdf_lines(path) -> list[Line]:
+def read_pdf_lines(path, pages: list[int] | None = None) -> list[Line]:
+    """pages: [ilk, son] (1'den başlar, ikisi dahil). Ana Yönetmelik'te yalnızca Türkçe kısım (s. 1-8) alınır."""
     import pdfplumber
 
     lines = []
     with pdfplumber.open(path) as pdf:
+        first, last = pages or (1, len(pdf.pages))
         for no, page in enumerate(pdf.pages, start=1):
+            if not first <= no <= last:
+                continue
             for raw in (page.extract_text() or "").split("\n"):
                 text = re.sub(r"\s+", " ", raw).strip()
                 if text:
@@ -222,13 +230,17 @@ def to_blocks(lines: list[Line], art: Article) -> list[Block]:
 def parse_structure(lines: list[Line]) -> tuple[list[Article], list[Line], list[str]]:
     """→ (maddeler, belge sonu satırları [dipnot + RG tablosu], uyarılar)"""
     warnings: list[str] = []
-    cut = next((i for i, ln in enumerate(lines) if FOOTNOTE_LINE_RE.match(ln.text)), len(lines))
-    body, tail = lines[:cut], lines[cut + 1:]
+    cut = next((i for i, ln in enumerate(lines) if FOOTNOTE_LINE_RE.match(ln.text)), None)
+    if cut is not None:
+        body, tail = lines[:cut], lines[cut + 1:]
+    else:
+        cut = next((i for i, ln in enumerate(lines) if GAZETTE_TABLE_RE.match(ln.text)), len(lines))
+        body, tail = lines[:cut], lines[cut:]
 
     art_idx = [i for i, ln in enumerate(body) if ARTICLE_RE.match(ln.text)]
     chap_idx = [i for i, ln in enumerate(body) if CHAPTER_RE.match(ln.text)]
     if not art_idx:
-        raise ConfigError("Hiç 'MADDE n –' satırı bulunamadı.")
+        raise ConfigError("Hiç 'MADDE n –' / 'Madde n -' satırı bulunamadı.")
     title_idx = {i - 1 for i in art_idx}   # madde başlığı her zaman MADDE satırının bir üstündedir
 
     # bölüm adı: "X BÖLÜM" satırından ilk madde başlığına kadar olan satırlar
@@ -397,18 +409,25 @@ def pack(units: list[Unit], header: str, max_tokens: int, overlap: int, count: C
     return chunks
 
 
-def article_header(art: Article) -> str:
+def article_header(art: Article, doc_short: str) -> str:
+    """"Ana Yönetmelik > ÜÇÜNCÜ BÖLÜM – Akademik Teşkilat > MADDE 6 – Rektör".
+    Belge adı başta: iki belgede de aynı numaralı maddeler var, embedding onları ayırabilsin."""
     head = f"MADDE {art.no} – {art.title}"
-    return f"{art.chapter} > {head}" if art.chapter else head
+    path = [doc_short, art.chapter, head] if art.chapter else [doc_short, head]
+    return " > ".join(path)
 
 
-def chunk_articles(articles: list[Article], cfg, source: str, count: Counter) -> list[dict]:
+def source_metadata(src: dict) -> dict:
+    return {"source": src["id"], "document": src["title"], "file": src["path"]}
+
+
+def chunk_articles(articles: list[Article], cfg, src: dict, count: Counter) -> list[dict]:
     max_tokens = cfg.get("chunking.maxTokens")
     overlap = cfg.get("chunking.overlap", 0)
     ctx_max = cfg.get("chunking.contextMaxTokens", 60)
     out = []
     for art in articles:
-        header = article_header(art)
+        header = article_header(art, src["short"])
         budget = max_tokens - count(header) - 2   # başlık + "\n" birleşince 1-2 token kayabilir
         if budget < 60:
             raise ConfigError(f"MADDE {art.no}: başlık yolu çok uzun, maxTokens'ı büyüt.")
@@ -422,11 +441,11 @@ def chunk_articles(articles: list[Article], cfg, source: str, count: Counter) ->
             text = f"{header}\n{render(us)}"
             paras = sorted({int(u.para) for u in us if u.para}, key=int)
             out.append({
-                "id": f"madde-{art.no}-{part}",
+                "id": f"{src['id']}-madde-{art.no}-{part}",
                 "text": text,
                 "tokens": count(text),
                 "metadata": {
-                    "source": source,
+                    **source_metadata(src),
                     "type": "madde",
                     "article": art.no,
                     "title": art.title,
@@ -452,32 +471,37 @@ def main() -> int:
 
     try:
         cfg = load_config()
-        src_path = ROOT / cfg.get("source.path")
-        doc_title = cfg.get("source.title")
+        sources = cfg.get("sources")
         model = cfg.get("embedding.model")
         max_tokens = cfg.get("chunking.maxTokens")
-        if not src_path.exists():
-            raise ConfigError(f"Kaynak belge bulunamadı: {rel(src_path)}")
+        if not cfg.get("chunking.stripAmendmentNotes", True):
+            raise ConfigError("stripAmendmentNotes=false henüz desteklenmiyor.")
+        if len({s["id"] for s in sources}) != len(sources):
+            raise ConfigError("config.json › sources: id'ler benzersiz olmalı.")
         count = approx_token_counter if args.approx else make_token_counter(model)
         tokenizer = "approx" if args.approx else model
 
-        lines = read_pdf_lines(src_path)
-        lines = merge_open_amendments(lines)
-        lines = convert_two_row_tables(lines)
-        articles, tail, warnings = parse_structure(lines)
-        if not cfg.get("chunking.stripAmendmentNotes", True):
-            raise ConfigError("stripAmendmentNotes=false henüz desteklenmiyor.")
-        chunks = chunk_articles(articles, cfg, cfg.get("source.path"), count)
-    except ConfigError as e:
+        chunks, reports = [], []
+        for src in sources:
+            src_path = ROOT / src["path"]
+            if not src_path.exists():
+                raise ConfigError(f"Kaynak belge bulunamadı: {rel(src_path)}")
+            lines = read_pdf_lines(src_path, src.get("pages"))
+            lines = merge_open_amendments(lines)
+            lines = convert_two_row_tables(lines)
+            articles, tail, warnings = parse_structure(lines)
+            doc_chunks = chunk_articles(articles, cfg, src, count)
+            if gz := gazette_chunk_text(tail, src["title"]):
+                text = f"{src['short']} > Yayım ve değişiklik bilgileri\n{gz}"
+                doc_chunks.append({"id": f"{src['id']}-yayim-0", "text": text, "tokens": count(text),
+                                   "metadata": {**source_metadata(src), "type": "yayim",
+                                                "title": "Yayım ve değişiklik bilgileri",
+                                                "pages": sorted({ln.page for ln in tail})}})
+            chunks.extend(doc_chunks)
+            reports.append((src, articles, doc_chunks, warnings))
+    except (ConfigError, KeyError) as e:
         print(f"Hata: {e}", file=sys.stderr)
         return 1
-
-    if gz := gazette_chunk_text(tail, doc_title):
-        text = f"Yönetmeliğin yayım ve değişiklik bilgileri\n{gz}"
-        chunks.append({"id": "yayim-0", "text": text, "tokens": count(text),
-                       "metadata": {"source": cfg.get("source.path"), "type": "yayim",
-                                    "title": "Yayım ve değişiklik bilgileri",
-                                    "pages": sorted({ln.page for ln in tail})}})
 
     # ---- doğrulama
     errors = [f"{c['id']}: {c['tokens']} token > {max_tokens}" for c in chunks if c["tokens"] > max_tokens]
@@ -494,27 +518,30 @@ def main() -> int:
     out = {
         "schemaVersion": SCHEMA_VERSION,
         "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source": cfg.get("source.path"),
+        "sources": sources,
         "chunking": {**cfg.get("chunking"), "unit": "madde", "tokenizer": tokenizer},
         "chunks": chunks,
     }
     CHUNKS_FILE.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     write_preview(chunks, INDEX_DIR / "chunks_preview.md")
 
-    toks = [c["tokens"] for c in chunks]
-    split = [a for a in articles if sum(1 for c in chunks if c["metadata"].get("article") == a.no) > 1]
-    n_amend = sum(len(a.amendments) for a in articles)
-    print(f"Kaynak: {rel(src_path)} | tokenizer: {tokenizer}")
-    print(f"{len(articles)} madde, {len({a.chapter for a in articles})} bölüm bulundu; "
-          f"{n_amend} değişiklik notu metinden çıkarılıp metadata'ya yazıldı, "
-          f"{sum(len(a.repealed) for a in articles)} mülga bent atlandı, "
-          f"{sum(len(a.duplicates) for a in articles)} tekrarlanan cümle teke indirildi.")
-    print(f"{len(chunks)} chunk | token: en az {min(toks)}, medyan {int(statistics.median(toks))}, "
-          f"en fazla {max(toks)} (sınır {max_tokens})")
-    print(f"{len(split)} madde bölündü: " + ", ".join(
-        f"{a.no}→{sum(1 for c in chunks if c['metadata'].get('article') == a.no)}" for a in split))
-    for w in warnings:
-        print(f"  uyarı: {w}")
+    print(f"tokenizer: {tokenizer}")
+    for src, articles, doc_chunks, warnings in reports:
+        toks = [c["tokens"] for c in doc_chunks]
+        per_article = lambda no: sum(1 for c in doc_chunks if c["metadata"].get("article") == no)
+        split = [a for a in articles if per_article(a.no) > 1]
+        pages = f", sayfa {src['pages'][0]}-{src['pages'][1]}" if src.get("pages") else ""
+        print(f"\n[{src['id']}] {rel(ROOT / src['path'])}{pages}")
+        print(f"  {len(articles)} madde, {len({a.chapter for a in articles})} bölüm; "
+              f"{sum(len(a.amendments) for a in articles)} değişiklik notu metinden çıkarılıp metadata'ya yazıldı, "
+              f"{sum(len(a.repealed) for a in articles)} mülga bent atlandı, "
+              f"{sum(len(a.duplicates) for a in articles)} tekrarlanan cümle teke indirildi.")
+        print(f"  {len(doc_chunks)} chunk | token: en az {min(toks)}, medyan {int(statistics.median(toks))}, "
+              f"en fazla {max(toks)} (sınır {max_tokens})")
+        print(f"  {len(split)} madde bölündü: " + ", ".join(f"{a.no}→{per_article(a.no)}" for a in split))
+        for w in warnings:
+            print(f"  uyarı: {w}")
+    print(f"\nToplam {len(chunks)} chunk")
     if args.approx:
         print("NOT: --approx ile üretildi; embed.py bu dosyayı kabul etmez. Gerçek tokenizer ile yeniden çalıştır.")
     print(f"→ {rel(CHUNKS_FILE)}\n→ {rel(INDEX_DIR / 'chunks_preview.md')}")

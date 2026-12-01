@@ -1,9 +1,20 @@
 {
   "name": "BAU Yönetmelik Asistanı",
-  "source": {
-    "path": "data/bau_yonetmelik.pdf",
-    "title": "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği"
-  },
+  "sources": [
+    {
+      "id": "egitim",
+      "path": "data/bau_yonetmelik.pdf",
+      "title": "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği",
+      "short": "Eğitim-Öğretim ve Sınav Yönetmeliği"
+    },
+    {
+      "id": "ana",
+      "path": "data/bau_anayonetmelik.pdf",
+      "title": "Bahçeşehir Üniversitesi Ana Yönetmeliği",
+      "short": "Ana Yönetmelik",
+      "pages": [1, 8]
+    }
+  ],
   "chunking": {
     "maxTokens": 300,
     "overlap": 50,
@@ -18,5 +29,8 @@
   },
   "retrieval": {
     "topK": 5
+  },
+  "qa": {
+    "threshold": 0.973
   }
 }

@@ -13,6 +13,10 @@ CHUNKS_FILE = INDEX_DIR / "chunks.json"            # chunk.py üretir
 CHUNKS_INDEX = INDEX_DIR / "chunks.faiss"          # embed.py üretir (vektörler)
 CHUNKS_META = INDEX_DIR / "chunks_meta.json"       # embed.py üretir (vektör i → chunks[i])
 
+QA_FILE = ROOT / "data" / "qa.xlsx"                # elle hazırlanan soru-cevap seti
+QA_INDEX = INDEX_DIR / "qa.faiss"                  # qa_index.py üretir (yalnızca soruların vektörleri)
+QA_META = INDEX_DIR / "qa_meta.json"               # qa_index.py üretir (vektör i → items[i])
+
 
 class ConfigError(Exception):
     pass

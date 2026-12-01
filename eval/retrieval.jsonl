@@ -1,29 +1,45 @@
-{"question": "Bu yönetmeliğin amacı nedir?", "articles": [1]}
-{"question": "Koşullu başarılı öğrenci ne demek?", "articles": [4, 28]}
-{"question": "Sınamalı öğrenci kime denir?", "articles": [4, 28]}
-{"question": "Üniversitede eğitim dili nedir?", "articles": [5, 13]}
-{"question": "Yatay geçişle gelen öğrencilerin ders intibakını kim yapar?", "articles": [7]}
-{"question": "Başka üniversiteden özel öğrenci olarak ders alabilir miyim?", "articles": [8]}
-{"question": "Okul ücretini ödemezsem ders kaydı yapabilir miyim?", "articles": [10, 11]}
-{"question": "Kaydımı nasıl sildirebilirim?", "articles": [12]}
-{"question": "Bir yarıyıl kaç iş günü sürer?", "articles": [14]}
-{"question": "Lisans programını en fazla kaç yılda bitirmem gerekiyor?", "articles": [15]}
-{"question": "Hastalık nedeniyle kayıt dondurabilir miyim?", "articles": [16]}
-{"question": "Bir dersin AKTS değeri nasıl hesaplanır?", "articles": [18]}
-{"question": "Derslere devam zorunlu mu?", "articles": [19]}
-{"question": "Erasmus gibi değişim programlarında alınan dersler sayılır mı?", "articles": [20]}
-{"question": "Final sınavına girmek için şartlar nelerdir?", "articles": [22]}
-{"question": "Sınava giremezsem mazeret sınavı hakkım var mı?", "articles": [23]}
-{"question": "Kopya çeken öğrenciye ne olur?", "articles": [24]}
-{"question": "Bir dersten hangi tarihe kadar çekilebilirim?", "articles": [25]}
-{"question": "B+ notunun katsayısı kaçtır?", "articles": [26]}
-{"question": "NA notu ne anlama gelir?", "articles": [26]}
-{"question": "Sınav notuma itiraz etmek için kaç günüm var?", "articles": [27]}
-{"question": "Genel not ortalaması nasıl hesaplanır?", "articles": [28]}
-{"question": "Kaldığım dersi tekrar almak zorunda mıyım?", "articles": [31]}
-{"question": "Mezuniyetime iki ders kaldıysa ek sınav hakkım var mı?", "articles": [32, 33]}
-{"question": "Yüksek onur öğrencisi olmak için ne gerekir?", "articles": [34]}
-{"question": "Çift anadal yapabilir miyim?", "articles": [35]}
-{"question": "Diplomamı kaybedersem ne yapmalıyım?", "articles": [37]}
-{"question": "Üniversite bana tebligatı nasıl yapar?", "articles": [40]}
-{"question": "Yönetmelik en son ne zaman değiştirildi?", "articles": ["yayim"]}
+{"question": "Bu yönetmeliğin amacı nedir?", "source": "egitim", "articles": [1]}
+{"question": "Koşullu başarılı öğrenci ne demek?", "source": "egitim", "articles": [4, 28]}
+{"question": "Sınamalı öğrenci kime denir?", "source": "egitim", "articles": [4, 28]}
+{"question": "Üniversitede eğitim dili nedir?", "source": "egitim", "articles": [5, 13]}
+{"question": "Yatay geçişle gelen öğrencilerin ders intibakını kim yapar?", "source": "egitim", "articles": [7]}
+{"question": "Başka üniversiteden özel öğrenci olarak ders alabilir miyim?", "source": "egitim", "articles": [8]}
+{"question": "Okul ücretini ödemezsem ders kaydı yapabilir miyim?", "source": "egitim", "articles": [10, 11]}
+{"question": "Kaydımı nasıl sildirebilirim?", "source": "egitim", "articles": [12]}
+{"question": "Bir yarıyıl kaç iş günü sürer?", "source": "egitim", "articles": [14]}
+{"question": "Lisans programını en fazla kaç yılda bitirmem gerekiyor?", "source": "egitim", "articles": [15]}
+{"question": "Hastalık nedeniyle kayıt dondurabilir miyim?", "source": "egitim", "articles": [16]}
+{"question": "Bir dersin AKTS değeri nasıl hesaplanır?", "source": "egitim", "articles": [18]}
+{"question": "Derslere devam zorunlu mu?", "source": "egitim", "articles": [19]}
+{"question": "Erasmus gibi değişim programlarında alınan dersler sayılır mı?", "source": "egitim", "articles": [20]}
+{"question": "Final sınavına girmek için şartlar nelerdir?", "source": "egitim", "articles": [22]}
+{"question": "Sınava giremezsem mazeret sınavı hakkım var mı?", "source": "egitim", "articles": [23]}
+{"question": "Kopya çeken öğrenciye ne olur?", "source": "egitim", "articles": [24]}
+{"question": "Bir dersten hangi tarihe kadar çekilebilirim?", "source": "egitim", "articles": [25]}
+{"question": "B+ notunun katsayısı kaçtır?", "source": "egitim", "articles": [26]}
+{"question": "NA notu ne anlama gelir?", "source": "egitim", "articles": [26]}
+{"question": "Sınav notuma itiraz etmek için kaç günüm var?", "source": "egitim", "articles": [27]}
+{"question": "Genel not ortalaması nasıl hesaplanır?", "source": "egitim", "articles": [28]}
+{"question": "Kaldığım dersi tekrar almak zorunda mıyım?", "source": "egitim", "articles": [31]}
+{"question": "Mezuniyetime iki ders kaldıysa ek sınav hakkım var mı?", "source": "egitim", "articles": [32, 33]}
+{"question": "Yüksek onur öğrencisi olmak için ne gerekir?", "source": "egitim", "articles": [34]}
+{"question": "Çift anadal yapabilir miyim?", "source": "egitim", "articles": [35]}
+{"question": "Diplomamı kaybedersem ne yapmalıyım?", "source": "egitim", "articles": [37]}
+{"question": "Üniversite bana tebligatı nasıl yapar?", "source": "egitim", "articles": [40]}
+{"question": "Yönetmelik en son ne zaman değiştirildi?", "source": "egitim", "articles": ["yayim"]}
+{"question": "Üniversite hangi yıl ve hangi kanunla kuruldu?", "source": "ana", "articles": [1]}
+{"question": "Mütevelli heyet üyelerinin görev süresi kaç yıldır?", "source": "ana", "articles": [3]}
+{"question": "Öğrenci ücretlerini belirlemek hangi organın görevidir?", "source": "ana", "articles": [4, "egitim:10"]}
+{"question": "Rektörün yaş sınırı kaçtır?", "source": "ana", "articles": [6]}
+{"question": "Rektör yardımcıları kaç yıl görev yapar?", "source": "ana", "articles": [7]}
+{"question": "Rektör üniversite kurullarına başkanlık eder mi?", "source": "ana", "articles": [8]}
+{"question": "Senato yılda kaç kez toplanır?", "source": "ana", "articles": [9]}
+{"question": "Fahri akademik unvanları kim verir?", "source": "ana", "articles": [10]}
+{"question": "Dekan yardımcısı en fazla kaç kişi olabilir?", "source": "ana", "articles": [13]}
+{"question": "Fakülte yönetim kurulunda kaç profesör bulunur?", "source": "ana", "articles": [17]}
+{"question": "Öğrencilerin fakülteden çıkarılmasına hangi kurul karar verir?", "source": "ana", "articles": [18]}
+{"question": "Bölüm başkanı görevde olmadığında yerine kim bakar?", "source": "ana", "articles": [26]}
+{"question": "Okutmanlar hangi dersleri okutur?", "source": "ana", "articles": [30]}
+{"question": "Genel sekreter senatoda oy kullanabilir mi?", "source": "ana", "articles": [34]}
+{"question": "Burs ve mezuniyet işlemlerini hangi müdürlük yürütür?", "source": "ana", "articles": [38]}
+{"question": "Ana yönetmelik hangi Resmî Gazete'de yayımlandı?", "source": "ana", "articles": ["yayim"]}
