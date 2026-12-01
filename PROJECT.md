@@ -63,6 +63,9 @@ cevap  (chunk'larda yoksa: "Sorunuza yönetmelikte cevap bulamadım.")
 - **Çalıştırma ortamı: Colab.** Disk sorunu yüzünden tüm boru hattı Colab'e taşındı. Arayüz de orada Gradio ile yapılacak. Hoca deploy veya masaüstü zorunluluğu koymadı.
 - `embedder.py` üç backend destekliyor: `sentence-transformers` (varsayılan), `onnx`, `hf-api`. Hangi backend kullanıldıysa `chunks_meta.json`'a yazılıyor. Farklı backend'le arama yapılırsa `search.py` durup indeksin yeniden kurulmasını istiyor.
 
+### 01.12.2026
+- **Notebook projeyi yalnızca GitHub'dan alıyor.** Zip ve Drive yolları kaldırıldı: Colab sunucusunda eski bir zip kalırsa güncel kod yerine o çalışıyordu. İlk hücre çalışan commit'i yazdırıyor.
+
 ## Sıradaki adımlar
 
 0. **Colab'de ilk gerçek çalıştırma**: e5-base ile retrieval test sonuçları (Hit@1/3/5, MRR). Kaçan sorular varsa chunking veya soru seti gözden geçirilecek.
