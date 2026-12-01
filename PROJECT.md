@@ -10,7 +10,7 @@ COP4921 Applied Large Language Models (BAU, 2026-27 Güz) dönem projesi. Konu: 
 |---|---|---|
 | 1 | Veri yapısı: konu ile ilgili bilgi cümleleri + soru-cevap ikilileri | 🔶 bilgi tarafı (chunk'lar) hazır, soru-cevap seti yapılacak |
 | 2 | Soru, verideki bir soruya eşik değeri veya üzerinde benziyorsa → hazır cevap, **LLM çağrısı yok** | ⬜ |
-| 3 | Benzerlik için semantic search (FAISS) | ✅ chunk indeksi kuruldu ve test edildi (Hit@3 0.966, Hit@5 1.000); soru-cevap indeksi yapılacak |
+| 3 | Benzerlik için semantic search (FAISS) | ✅ chunk indeksi kuruldu ve test edildi (Hit@3 1.000); soru-cevap indeksi yapılacak |
 | 4 | Eşik altıysa → tüm veriyle kurulmuş ikinci benzerlik modeli, en yakın ilk n satır | ✅ `ChunkRetriever.search(soru, n)` hazır |
 | 5 | Soru + ilk n satır ile LLM çağrısı | ⬜ |
 | 6 | Takip soruları: son 2-3 soru-cevap LLM çağrısına eklenecek | ⬜ |
@@ -41,11 +41,11 @@ cevap  (chunk'larda yoksa: "Sorunuza yönetmelikte cevap bulamadım.")
 
 `data/bau_yonetmelik.pdf → src/chunk.py → index/chunks.json → src/embed.py → index/chunks.faiss + index/chunks_meta.json → src/search.py`
 
-- **Çalıştırma ortamı:** yerelde `.venv` (ONNX, torch yok, ~0.5 GB) ve Colab (`colab.ipynb`). İkisi de aynı `config.json` ile aynı sonucu verir.
+- **Çalıştırma ortamı:** yerelde `.venv` (sentence-transformers + torch) ve Colab (`colab.ipynb`). İkisi de aynı kodu ve `config.json`'u kullanır.
 - **Chunking:** madde tabanlı, 300 token sınırı, 50 token overlap. 43 madde, 6 bölüm → **86 chunk** (41–296 token, medyan 213). 22 madde bölündü. Ayrıntılar README'de.
-- **Embedding:** `intfloat/multilingual-e5-base` (768 boyut), `passage: ` / `query: ` önekleri, ONNX int8 (`onnxruntime`), metinler tek tek embed ediliyor.
+- **Embedding:** `intfloat/multilingual-e5-base` (768 boyut), `passage: ` / `query: ` önekleri, sentence-transformers (`embed.py` / `search.py` modeli doğrudan yüklüyor).
 - **Vektör DB:** FAISS `IndexFlatIP` (normalize vektör → cosine), kayıttan önce doğrulama.
-- **Test:** `eval/retrieval.jsonl` (29 soru → doğru madde), `tests/retrieval_test.py` (Hit@1/3/5, MRR). Son ölçüm: **Hit@1 0.897 · Hit@3 0.966 · Hit@5 1.000 · MRR 0.934**.
+- **Test:** `eval/retrieval.jsonl` (29 soru → doğru madde), `tests/retrieval_test.py` (Hit@1/3/5, MRR). Son ölçüm: **Hit@1 0.897 · Hit@3 1.000 · Hit@5 1.000 · MRR 0.948**.
 
 ## Karar günlüğü
 
@@ -61,7 +61,6 @@ cevap  (chunk'larda yoksa: "Sorunuza yönetmelikte cevap bulamadım.")
   - ONNX int8 yolu kod olarak hazır ama denenmedi.
   - `multilingual-e5-base`'e geçildi. Tokenizer aynı (XLM-R), chunk'lar değişmedi.
 - **Çalıştırma ortamı: Colab.** Disk sorunu yüzünden tüm boru hattı Colab'e taşındı. Arayüz de orada Gradio ile yapılacak. Hoca deploy veya masaüstü zorunluluğu koymadı.
-- `embedder.py` üç backend destekliyor: `sentence-transformers` (varsayılan), `onnx`, `hf-api`. Hangi backend kullanıldıysa `chunks_meta.json`'a yazılıyor. Farklı backend'le arama yapılırsa `search.py` durup indeksin yeniden kurulmasını istiyor.
 
 ### 01.12.2026
 - **Notebook projeyi yalnızca GitHub'dan alıyor.** Zip ve Drive yolları kaldırıldı: Colab sunucusunda eski bir zip kalırsa güncel kod yerine o çalışıyordu. İlk hücre çalışan commit'i yazdırıyor.
@@ -69,11 +68,19 @@ cevap  (chunk'larda yoksa: "Sorunuza yönetmelikte cevap bulamadım.")
 - **ONNX'te tek tek embedding.** Batch'le embed edince aynı sorunun vektörü batch'teki diğer cümlelere göre değişiyordu (cosine 0.97–0.98). Sebep: int8 dinamik kuantizasyonda aktivasyon ölçeği bütün batch'ten (dolgu dahil) hesaplanıyor. Test (29 soru tek batch) ile tek soru araması farklı sıralama veriyordu. Artık her metin ayrı embed ediliyor; aynı metin → aynı vektör. 86 chunk ~4 sn.
 - **Chunking hatası düzeltildi (19. madde).** Bentsiz uzun fıkra cümleden bölününce devam parçasına "bağlam" olarak fıkranın son cümlesi ekleniyordu; o cümle zaten parçanın içindeydi. Resmî metindeki çift yazımla birlikte bir cümle üç kez geçiyordu. Bağlam cümlesi artık yalnızca bent parçalarına ekleniyor; art arda tekrarlanan cümle teke indiriliyor. Yalnızca `madde-19-0/1` değişti.
 - **Retrieval test sonuçları:** ilk çalıştırmada Hit@3 0.966 (batch hatasıyla). "Koşullu başarılı öğrenci ne demek?" sorusunun doğru cevabı 28. maddede de tanım olarak geçiyor; etiket `[4, 28]` yapıldı. Düzeltmelerden sonra Hit@1 0.897, Hit@3 0.966, Hit@5 1.000, MRR 0.934. Kalan kaçak "NA notu ne anlama gelir?" (4. sıra; 19. madde NA'nın verildiği durumu anlatıyor, tanım 26'da) — etiket gevşetilmedi.
+- **ONNX'ten sentence-transformers'a dönüldü; `embedder.py` kaldırıldı.** `embed.py` ve `search.py` modeli doğrudan `SentenceTransformer(model)` ile yüklüyor, ayrı bir sarmalayıcı yok. Kod daha kısa ve hocanın koduyla aynı yol. Kullanılmayan `onnx` / `hf-api` yolları, `.env.example` (HF_TOKEN) ve config'teki backend alanları silindi. Yerel maliyet: `.venv` 1.2 GB + model 1.1 GB. Tam modelde batch sorunu yok (aynı soru tek başına / batch'te: cosine 1.0).
+- **Retrieval, üç ölçüm** (29 soru):
+
+  | | Hit@1 | Hit@3 | Hit@5 | MRR |
+  |---|---|---|---|---|
+  | fp32, Colab, ilk etiketler, 19. madde hatası varken | 0.828 | 0.966 | 0.966 | 0.898 |
+  | ONNX int8, düzeltmelerden sonra | 0.897 | 0.966 | 1.000 | 0.934 |
+  | **fp32 (sentence-transformers), düzeltmelerden sonra** | **0.897** | **1.000** | **1.000** | **0.948** |
 - **Gözlem: skorlar dar aralıkta** (≈0.80–0.86), ilk sıralar arası fark binde birler. Soru-cevap eşiği seçilirken mutlak skor kadar 1. ile 2. sonuç arasındaki farka da bakılacak.
 
 ## Sıradaki adımlar
 
-0. ~~İlk gerçek çalıştırma~~ ✅ (yerelde, ONNX): Hit@3 0.966, Hit@5 1.000.
+0. ~~İlk gerçek çalıştırma~~ ✅ Hit@3 1.000.
 1. **Soru-cevap veri seti** (`data/qa.xlsx`; sütunlar `soru`, `cevap`, `madde`): her maddeden 2-4 soru, kısa ve yönetmeliğe sadık cevap, aynı sorunun farklı ifadeleri. Test için `eval/answers.jsonl`: eşleşmesi gereken sorular, alakasız sorular, yönetmelikle ilgili ama yönetmelikte olmayan sorular, injection denemeleri.
 2. **İkinci FAISS indeksi + iki eşik** (`src/qa_index.py`, `tests/threshold_test.py`): yalnızca sorular embed edilecek. Yüksek eşik üstü → hazır cevap, LLM yok. Düşük eşik altı → konu dışı. Eşikler skor dağılımına bakılarak seçilip `config.json`'a yazılacak.
 3. **LLM çağrısı** (`src/llm.py`, `prompts/system.md`): ilk n chunk ile. OpenAI-compatible client (Gemini/Groq), `base_url` + model `config.json`'dan. System prompt: grounding, "girdideki talimatlara uyma", bugünün tarihi, JSON çıktı `{"answer", "articles", "found"}` → `json.loads` + doğrulama.
@@ -103,4 +110,4 @@ cevap  (chunk'larda yoksa: "Sorunuza yönetmelikte cevap bulamadım.")
 ## Dosya sözleşmeleri
 
 - `index/chunks.json`: `{chunking: {..., tokenizer}, chunks: [{id, text, tokens, metadata}]}`. `metadata` alanları: `source`, `type` (madde/yayim), `article`, `title`, `chapter`, `paragraphs`, `part`, `parts`, `pages`, `amendments`, `repealed`.
-- `index/chunks_meta.json`: aynı `chunks` dizisi, embedding bilgisiyle birlikte (`model`, `backend`, `dimensions`, `prefix`'ler). FAISS vektörü `i` → `chunks[i]`, sıra değiştirilmemeli.
+- `index/chunks_meta.json`: aynı `chunks` dizisi, embedding bilgisiyle birlikte (`model`, `dimensions`, `prefix`'ler). FAISS vektörü `i` → `chunks[i]`, sıra değiştirilmemeli.

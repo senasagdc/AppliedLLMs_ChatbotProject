@@ -17,13 +17,13 @@ import sys
 
 import faiss
 import numpy as np
+from sentence_transformers import SentenceTransformer
 
 from config import CHUNKS_INDEX, CHUNKS_META, ConfigError, load_config, rel
-from embedder import Embedder, load_embedder
 
 
 class ChunkRetriever:
-    def __init__(self, cfg=None, model: Embedder | None = None):
+    def __init__(self, cfg=None, model: SentenceTransformer | None = None):
         cfg = cfg or load_config()
         if not CHUNKS_META.exists() or not CHUNKS_INDEX.exists():
             raise ConfigError(f"İndeks yok ({rel(CHUNKS_INDEX)}). Önce: python src/chunk.py && python src/embed.py")
@@ -34,11 +34,6 @@ class ChunkRetriever:
         if meta["embedding"]["model"] != model_name:
             raise ConfigError(f"İndeks '{meta['embedding']['model']}' ile kurulmuş, config.json '{model_name}' diyor. "
                               "İndeksi yeniden oluştur: python src/embed.py")
-        backend = cfg.get("embedding.backend", "sentence-transformers")
-        if meta["embedding"].get("backend") != backend:
-            raise ConfigError(f"İndeks '{meta['embedding'].get('backend')}' backend'iyle kurulmuş, config.json "
-                              f"'{backend}' diyor (int8 ve fp32 vektörleri birebir aynı değil). "
-                              "İndeksi yeniden oluştur: python src/embed.py")
         self.model_name = model_name
         self.chunks = meta["chunks"]
         self.index = faiss.read_index(str(CHUNKS_INDEX))
@@ -48,10 +43,11 @@ class ChunkRetriever:
         self.query_prefix = meta["embedding"]["queryPrefix"]
         self.top_k = int(cfg.get("retrieval.topK"))
         # model dışarıdan verilebilir: ileride soru-cevap indeksi de aynı modeli kullanacak (iki kez yüklenmesin)
-        self.model = model or load_embedder(cfg)
+        self.model = model or SentenceTransformer(model_name)
 
     def embed_queries(self, questions: list[str]) -> np.ndarray:
-        return self.model.encode([self.query_prefix + q for q in questions])
+        return self.model.encode([self.query_prefix + q for q in questions], normalize_embeddings=True,
+                                 convert_to_numpy=True).astype(np.float32)
 
     def search(self, question: str, k: int | None = None) -> list[dict]:
         """→ [{"rank", "score", "id", "text", "metadata"}, …] puana göre azalan."""

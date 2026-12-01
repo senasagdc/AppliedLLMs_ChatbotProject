@@ -12,10 +12,6 @@
   },
   "embedding": {
     "model": "intfloat/multilingual-e5-base",
-    "backend": "onnx",
-    "hfProvider": "hf-inference",
-    "onnxRepo": "Xenova/multilingual-e5-base",
-    "onnxFile": "onnx/model_quantized.onnx",
     "passagePrefix": "passage: ",
     "queryPrefix": "query: ",
     "batchSize": 32

@@ -57,11 +57,11 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 - **Kontroller:** sınırı aşan chunk, tekrarlanan id ya da metin kaybı varsa dosya yazılmıyor. Her parçanın en az bir chunk'ta yer aldığı ve sıranın korunduğu doğrulanıyor.
 - **Sonuç:** 86 chunk, 41–296 token (medyan 213). 22 madde bölündü. En uzun madde 10. madde (Ücretler), 6 parçaya bölündü. Bütün chunk'lar `index/chunks_preview.md`'de görülebilir.
 
-## 3. Embedding (`src/embedder.py`, `src/embed.py`)
+## 3. Embedding (`src/embed.py`)
 
 - **Model:** `intfloat/multilingual-e5-base`. 768 boyutlu, 512 token sınırlı, Türkçe destekli ve ücretsiz.
-- **Çalıştırma: ONNX int8** (`Xenova/multilingual-e5-base`, ~280 MB, `onnxruntime`). Torch gerekmiyor; kurulum ~0.5 GB. int8 model fp32'ye göre vektörleri çok az yuvarlıyor; indeks ve sorular aynı backend'le embed edildiği sürece tutarlı. `sentence-transformers` backend'i `config.json`'dan seçilebilir.
-- **Metinler tek tek embed ediliyor.** int8 modelde ara değerlerin ölçeği bütün batch'e bakılarak hesaplanıyor; batch'le embed edilen bir cümlenin vektörü yanındaki cümlelere göre değişiyordu (aynı soru için cosine ≈ 0.97, sıralamayı değiştirecek kadar). Tek tek embed edince aynı metin her zaman aynı vektörü veriyor. 86 chunk ~4 sn.
+- **Kütüphane:** `sentence-transformers`. `embed.py` ve `search.py` modeli doğrudan yüklüyor: `SentenceTransformer(model).encode(metinler, normalize_embeddings=True)`. 86 chunk ~4 sn.
+- **Neden ONNX değil:** torch kurmamak için e5-base'in int8 ONNX sürümü de denendi. int8 modelde bir cümlenin vektörü aynı batch'teki diğer cümlelere göre değişiyordu (aynı soru için cosine ≈ 0.97) ve sonuçlar tam modelden kötüydü (Hit@3 0.966 / 1.000). Tam modelde aynı metin her zaman aynı vektörü veriyor (cosine 1.0).
 - **Neden large değil:** `multilingual-e5-large` da denendi. Ücretsiz Hugging Face Inference API bu model için `402 Payment Required` döndü. Yerel kurulumu ise torch ile birlikte ~3 GB tutuyor. Base sürüm aynı tokenizer'ı (XLM-R) kullandığı için chunk'lar değişmiyor.
 - **Önekler:** chunk'lara `passage: `, sorulara `query: ` ekleniyor. E5 bu öneklerle eğitildi, önek olmadan kalite belirgin şekilde düşüyor.
 - **Kontroller:** kaydetmeden önce şunlar doğrulanıyor:
@@ -83,13 +83,13 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 
 - `ChunkRetriever.search(soru, k)` en yakın k chunk'ı puanı ve metadata'sıyla döndürüyor. Chatbotun "ilk n satır" adımı bunu kullanacak.
 - `eval/retrieval.jsonl`: 29 öğrenci sorusu ve her birinin doğru madde numarası. Ölçüler: Hit@1/3/5 ve MRR.
-- **Sonuç (e5-base, ONNX int8):**
+- **Sonuç (e5-base):**
 
   | Hit@1 | Hit@3 | Hit@5 | MRR |
   |---|---|---|---|
-  | 0.897 | 0.966 | 1.000 | 0.934 |
+  | 0.897 | 1.000 | 1.000 | 0.948 |
 
-  İlk 3'e giremeyen tek soru "NA notu ne anlama gelir?" (4. sırada): ilk sırayı NA'nın verildiği durumu anlatan 19. madde alıyor, tanım 26. maddede.
+  Bütün sorularda doğru madde ilk 3'te. İlk sırada çıkmayan 3 soru var; bunlarda ilk sırayı aynı konuya değinen başka bir madde alıyor (ör. "NA notu ne anlama gelir?" → NA'nın verildiği durumu anlatan 19. madde, tanım 26. maddede).
 - Skorlar dar bir aralıkta (doğru ve yanlış sonuçlar ≈ 0.80–0.86); ilk sıralar arasındaki fark çoğu zaman binde birler düzeyinde. Soru-cevap eşiği seçilirken bu dikkate alınacak.
 
 ## Klasör yapısı
@@ -103,7 +103,6 @@ AppliedLLMs_ChatbotProject/
 ├── data/bau_yonetmelik.pdf
 ├── src/
 │   ├── config.py            # config.json + yollar
-│   ├── embedder.py          # e5 modeli + tokenizer
 │   ├── chunk.py             # 1–2
 │   ├── embed.py             # 3–4
 │   └── search.py            # 5 (ChunkRetriever)

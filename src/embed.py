@@ -29,9 +29,9 @@ from datetime import datetime, timezone
 
 import faiss
 import numpy as np
+from sentence_transformers import SentenceTransformer
 
 from config import CHUNKS_FILE, CHUNKS_INDEX, CHUNKS_META, ConfigError, load_config, rel
-from embedder import load_embedder
 
 SCHEMA_VERSION = 1
 NORM_TOLERANCE = 1e-3
@@ -74,14 +74,15 @@ def main() -> int:
             raise ConfigError("chunks.json boş.")
         if reason := check_chunks(cfg, data, model_name):
             raise ConfigError(f"{reason} Önce chunking'i yeniden çalıştır: python src/chunk.py")
-        model = load_embedder(cfg)
-        print(f"Model: {model_name} | backend: {model.backend} | {len(chunks)} chunk")
+        print(f"Model: {model_name} | {len(chunks)} chunk")
+        model = SentenceTransformer(model_name)
         texts = [passage_prefix + c["text"] for c in chunks]
-        token_counts = [model.count_tokens(t, special=True) for t in texts]
+        token_counts = [len(model.tokenizer.encode(t, add_special_tokens=True)) for t in texts]
         token_limit = model.max_seq_length
 
         t0 = time.perf_counter()
-        vectors = model.encode(texts, batch_size=batch_size, progress=True)
+        vectors = model.encode(texts, batch_size=batch_size, normalize_embeddings=True,
+                               convert_to_numpy=True, show_progress_bar=True).astype(np.float32)
     except (ConfigError, KeyError) as e:
         print(f"Hata: {e}", file=sys.stderr)
         return 1
@@ -128,7 +129,7 @@ def main() -> int:
     meta = {
         "schemaVersion": SCHEMA_VERSION,
         "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "embedding": {"model": model_name, "backend": model.backend, "dimensions": dim, "normalized": True,
+        "embedding": {"model": model_name, "dimensions": dim, "normalized": True,
                       "passagePrefix": passage_prefix, "queryPrefix": cfg.get("embedding.queryPrefix")},
         "vectorStore": {"library": "faiss", "index": "IndexFlatIP", "metric": "cosine (inner product)",
                         "file": CHUNKS_INDEX.name, "count": len(chunks)},

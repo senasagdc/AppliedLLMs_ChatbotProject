@@ -39,7 +39,6 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from config import CHUNKS_FILE, INDEX_DIR, ROOT, ConfigError, load_config, rel
-from embedder import make_token_counter  # e5 tokenizer'ı (yalnızca tokenizer.json, torch yok)
 
 SCHEMA_VERSION = 1
 Counter = Callable[[str], int]
@@ -60,6 +59,17 @@ GAZETTE_RE = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})\s+(\d{5})")
 
 
 # ---------------------------------------------------------------- token sayımı
+
+def make_token_counter(model: str) -> Counter:
+    """Embedding modelinin kendi tokenizer'ıyla token sayısı (özel tokenlar ve 'passage: ' öneki hariç)."""
+    from tokenizers import Tokenizer
+    try:
+        tok = Tokenizer.from_pretrained(model)
+    except Exception as e:
+        raise ConfigError(f"Tokenizer indirilemedi ({model}): {e}") from e
+    tok.no_truncation()
+    return lambda text: len(tok.encode(text, add_special_tokens=False).ids)
+
 
 def approx_token_counter(text: str) -> int:
     """Yalnızca deneme: Türkçe mevzuat metninde XLM-R tokenizer'ı ~3.3 karakter/token civarı verir."""
