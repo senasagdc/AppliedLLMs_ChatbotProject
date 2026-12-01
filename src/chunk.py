@@ -23,6 +23,7 @@ Temizlik
   - "(Değişik:RG-1/3/2020-31055)", "(Ek cümle:RG-…)", "(Mülga:RG-…)" gibi değişiklik notları metinden
     çıkarılır, chunk metadata'sına (amendments) yazılır. Mülga bentler atlanır.
   - İki satırlık tablolar (not tablosu) "A = 4,00; A- = 3,67; …" biçimine çevrilir.
+  - Art arda iki kez yazılmış aynı cümle teke indirilir (resmî metinde 19. maddede böyle bir tekrar var).
   - Belge sonundaki dipnotlar atlanır; Resmî Gazete yayım/değişiklik tablosu tek bir bilgi chunk'ı olur.
 """
 
@@ -164,6 +165,18 @@ class Article:
     blocks: list[Block] = field(default_factory=list)
     amendments: list[str] = field(default_factory=list)
     repealed: list[str] = field(default_factory=list)   # mülga bentler/fıkralar
+    duplicates: list[str] = field(default_factory=list) # art arda tekrar eden, teke indirilen cümleler
+
+
+def drop_repeated_sentences(text: str) -> tuple[str, list[str]]:
+    """Art arda iki kez yazılmış aynı cümleyi teke indirir (19. maddede resmî metinde böyle bir tekrar var)."""
+    out, dropped = [], []
+    for sent in SENTENCE_SPLIT_RE.split(text):
+        if out and sent == out[-1] and len(sent) > 20:
+            dropped.append(sent)
+        else:
+            out.append(sent)
+    return " ".join(out), dropped
 
 
 def to_blocks(lines: list[Line], art: Article) -> list[Block]:
@@ -182,6 +195,9 @@ def to_blocks(lines: list[Line], art: Article) -> list[Block]:
             blocks[-1].pages.add(ln.page)
         else:
             blocks.append(Block("text", None, text, {ln.page}))
+    for b in blocks:
+        b.text, dropped = drop_repeated_sentences(b.text)
+        art.duplicates.extend(dropped)
     # mülga bent/fıkra: notu çıkınca geriye yalnızca "ç)" ya da "(3)" kalır
     kept = []
     for b in blocks:
@@ -320,14 +336,18 @@ def article_units(art: Article, budget: int, ctx_max: int, count: Counter) -> li
         if count(whole) <= budget:
             units.append(Unit(whole, pages, para))
             continue
-        # fıkra sığmıyor → giriş + bentler; devam parçalarına giriş cümlesi bağlam olarak eklenir
-        ctx = fikra_context(head, para, ctx_max, count)
+        # fıkra sığmıyor → giriş + bentler. Bent parçalarına bentleri tanıtan giriş cümlesi bağlam olarak
+        # eklenir. Girişin kendi devam parçalarına yalnızca "(n) …" eklenir: girişin son cümlesi zaten o
+        # parçalarda geçiyor (bentsiz fıkrada son cümle bağlam değil, metnin kendisi).
+        plain = f"({para}) …" if para else "…"
+        ctx = fikra_context(head, para, ctx_max, count) if len(group) > 1 else plain
         for j, b in enumerate(group):
-            pieces = split_long(b.text, budget - count(ctx) - 1, count)
+            b_ctx = plain if j == 0 else ctx
+            pieces = split_long(b.text, budget - count(b_ctx) - 1, count)
             for k, piece in enumerate(pieces):
                 is_lead = (j == 0 and k == 0)
                 units.append(Unit(piece, set(b.pages), para,
-                                  context=None if is_lead else ctx,
+                                  context=None if is_lead else b_ctx,
                                   lead_of=para if (j == 0 and len(pieces) == 1) else None))
     return units
 
@@ -477,7 +497,8 @@ def main() -> int:
     print(f"Kaynak: {rel(src_path)} | tokenizer: {tokenizer}")
     print(f"{len(articles)} madde, {len({a.chapter for a in articles})} bölüm bulundu; "
           f"{n_amend} değişiklik notu metinden çıkarılıp metadata'ya yazıldı, "
-          f"{sum(len(a.repealed) for a in articles)} mülga bent atlandı.")
+          f"{sum(len(a.repealed) for a in articles)} mülga bent atlandı, "
+          f"{sum(len(a.duplicates) for a in articles)} tekrarlanan cümle teke indirildi.")
     print(f"{len(chunks)} chunk | token: en az {min(toks)}, medyan {int(statistics.median(toks))}, "
           f"en fazla {max(toks)} (sınır {max_tokens})")
     print(f"{len(split)} madde bölündü: " + ", ".join(

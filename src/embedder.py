@@ -3,12 +3,12 @@
   "sentence-transformers"  (varsayılan) klasik yol: model + torch, sentence-transformers ile.
   "hf-api" Hugging Face Inference API. Model HF sunucusunda çalışır, diske bir şey inmez.
             .env dosyasında HF_TOKEN gerekir (https://huggingface.co/settings/tokens, ücretsiz, "Read" yetkisi yeter).
-  "onnx"    e5-large'ın int8 (quantized) ONNX sürümü, onnxruntime ile yerelde. ~560 MB bir kez iner,
+  "onnx"    e5-base'in int8 (quantized) ONNX sürümü, onnxruntime ile; torch gerekmez. ~280 MB bir kez iner,
             sonra internetsiz çalışır. Kalite fp32 modele çok yakındır.
 
 İki backend de aynı arayüzü verir:
     emb = load_embedder(cfg)
-    vecs = emb.encode(["passage: …", …])     # (n, 1024) float32, L2-normalize
+    vecs = emb.encode(["passage: …", …])     # (n, 768) float32, L2-normalize
     emb.count_tokens("…", special=True)      # e5 tokenizer'ıyla token sayısı
 
 Not: backend'lerin vektörleri birebir aynı değildir (int8 ve fp32). Bu yüzden indeks hangi backend'le
@@ -147,7 +147,7 @@ class OnnxEmbedder(Embedder):
             from huggingface_hub import hf_hub_download
         except ImportError as e:
             raise ConfigError("onnxruntime / huggingface_hub kurulu değil: pip install -r requirements.txt") from e
-        print(f"ONNX modeli: {repo}/{file} (ilk seferde ~560 MB iner, sonra önbellekten)")
+        print(f"ONNX modeli: {repo}/{file} (ilk seferde ~280 MB iner, sonra önbellekten)")
         try:
             path = hf_hub_download(repo, file)
         except Exception as e:
@@ -157,25 +157,19 @@ class OnnxEmbedder(Embedder):
         self.tokenizer.enable_truncation(MAX_SEQ_LENGTH)
 
     def encode(self, texts, batch_size=16, progress=False):
+        # Metinler tek tek embed edilir (batch_size kullanılmaz). int8 modelde aktivasyonların ölçeği
+        # bütün batch'e bakılarak (dolgu dahil) hesaplanıyor; batch'le embed edilen bir cümlenin vektörü
+        # yanındaki cümlelere göre değişiyordu (aynı soru için cosine ≈ 0.97). Tek tek: her seferinde aynı vektör.
         out = []
-        for start in range(0, len(texts), batch_size):
-            batch = texts[start:start + batch_size]
-            encs = self.tokenizer.encode_batch(batch, add_special_tokens=True)
-            width = max(len(e.ids) for e in encs)
-            ids = np.full((len(encs), width), self.tokenizer.token_to_id("<pad>") or 1, dtype=np.int64)
-            mask = np.zeros((len(encs), width), dtype=np.int64)
-            for r, e in enumerate(encs):
-                ids[r, :len(e.ids)] = e.ids
-                mask[r, :len(e.ids)] = 1
-            feeds = {"input_ids": ids, "attention_mask": mask}
+        for n, text in enumerate(texts, 1):
+            ids = np.array([self.tokenizer.encode(text, add_special_tokens=True).ids], dtype=np.int64)
+            feeds = {"input_ids": ids, "attention_mask": np.ones_like(ids)}
             if "token_type_ids" in self.input_names:
                 feeds["token_type_ids"] = np.zeros_like(ids)
             hidden = self.session.run(None, {k: v for k, v in feeds.items() if k in self.input_names})[0]
-            # e5 mean pooling: dolgu (padding) tokenları hariç ortalama
-            m = mask[..., None].astype(np.float32)
-            out.append((hidden * m).sum(axis=1) / np.clip(m.sum(axis=1), 1e-9, None))
-            if progress:
-                print(f"  {min(start + batch_size, len(texts))}/{len(texts)}", end="\r", flush=True)
+            out.append(hidden[0].mean(axis=0))  # e5 mean pooling (dolgu yok)
+            if progress and (n % 10 == 0 or n == len(texts)):
+                print(f"  {n}/{len(texts)}", end="\r", flush=True)
         if progress:
             print()
         return l2_normalize(np.vstack(out))

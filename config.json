@@ -12,7 +12,7 @@
   },
   "embedding": {
     "model": "intfloat/multilingual-e5-base",
-    "backend": "sentence-transformers",
+    "backend": "onnx",
     "hfProvider": "hf-inference",
     "onnxRepo": "Xenova/multilingual-e5-base",
     "onnxFile": "onnx/model_quantized.onnx",

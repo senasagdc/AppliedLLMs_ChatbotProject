@@ -37,6 +37,7 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 - **Yapı:** Bölüm (`İKİNCİ BÖLÜM`) > Madde (`MADDE 7 –`, başlığı bir üst satırda) > fıkra `(1)` > bent `a)`. 6 bölüm, 43 madde. Madde ve fıkra numaralarının sıralı olduğu kontrol ediliyor.
 - **Satır birleştirme:** PDF satır sonları birleştiriliyor. Yeni satır yalnızca fıkra ve bent başlarında başlıyor. Satır sonundaki tire korunuyor (`eğitim-` + `öğretim` → `eğitim-öğretim`).
 - **Değişiklik notları:** `(Değişik:RG-1/3/2020-31055)`, `(Ek cümle:RG-…)` gibi 43 not metinden çıkarılıp chunk metadata'sına (`amendments`) yazılıyor. Bu notlar anlam taşımıyor ama embedding'i kirletiyor. Satır sonunda bölünmüş notlar önce birleştiriliyor. Mülga bent (16. madde, ç bendi) atlanıyor.
+- **Tekrarlanan cümle:** 19. maddede resmî metin aynı cümleyi art arda iki kez yazıyor ("Dönem sonu sınavlarına alınan öğrencilere NA notu verilemez."). Art arda gelen aynı cümle teke indiriliyor.
 - **Tablo:** 26. maddedeki not tablosu iki satır olarak çıkıyor (harfler + katsayılar). Bu tablo `A = 4,00; A- = 3,67; …` biçiminde tek cümleye çevriliyor. Böylece "B+ kaç katsayı?" sorusu doğru chunk'ı buluyor.
 - **Belge sonu:** dipnotlar atlanıyor. Resmî Gazete yayım ve değişiklik tablosu tek bir bilgi chunk'ı oluyor (`yayim-0`). "Yönetmelik ne zaman değişti?" gibi sorular bu chunk'ı buluyor.
 
@@ -45,7 +46,7 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 - **Birim madde.** Bir chunk iki maddeyi asla karıştırmıyor.
 - **Etiket:** her chunk başlık yoluyla başlıyor: `DÖRDÜNCÜ BÖLÜM – … > MADDE 25 – Dersten çekilme`. Chunk tek başına okunduğunda da nereye ait olduğu belli oluyor.
 - **Bölme:** 300 token'ı aşan madde önce fıkra sınırlarından bölünüyor. Fıkra da sığmazsa bent, o da sığmazsa cümle ve kelime sınırlarından bölünüyor.
-- **Bağlam:** bölünen bir fıkranın devam parçası, fıkranın giriş cümlesiyle başlıyor. Böylece bent bağlamsız kalmıyor:
+- **Bağlam:** bölünen bir fıkranın bent parçaları, fıkranın bentleri tanıtan giriş cümlesiyle başlıyor. Böylece bent bağlamsız kalmıyor. Bentsiz uzun bir fıkra cümle sınırından bölünürse devam parçası yalnızca `(1) …` ile başlıyor:
   ```
   … > MADDE 25 – Dersten çekilme
   (2) … Öğrencilerin bu şekilde dersten çekilmelerinde aşağıdaki kurallar uygulanır:
@@ -59,6 +60,8 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 ## 3. Embedding (`src/embedder.py`, `src/embed.py`)
 
 - **Model:** `intfloat/multilingual-e5-base`. 768 boyutlu, 512 token sınırlı, Türkçe destekli ve ücretsiz.
+- **Çalıştırma: ONNX int8** (`Xenova/multilingual-e5-base`, ~280 MB, `onnxruntime`). Torch gerekmiyor; kurulum ~0.5 GB. int8 model fp32'ye göre vektörleri çok az yuvarlıyor; indeks ve sorular aynı backend'le embed edildiği sürece tutarlı. `sentence-transformers` backend'i `config.json`'dan seçilebilir.
+- **Metinler tek tek embed ediliyor.** int8 modelde ara değerlerin ölçeği bütün batch'e bakılarak hesaplanıyor; batch'le embed edilen bir cümlenin vektörü yanındaki cümlelere göre değişiyordu (aynı soru için cosine ≈ 0.97, sıralamayı değiştirecek kadar). Tek tek embed edince aynı metin her zaman aynı vektörü veriyor. 86 chunk ~4 sn.
 - **Neden large değil:** `multilingual-e5-large` da denendi. Ücretsiz Hugging Face Inference API bu model için `402 Payment Required` döndü. Yerel kurulumu ise torch ile birlikte ~3 GB tutuyor. Base sürüm aynı tokenizer'ı (XLM-R) kullandığı için chunk'lar değişmiyor.
 - **Önekler:** chunk'lara `passage: `, sorulara `query: ` ekleniyor. E5 bu öneklerle eğitildi, önek olmadan kalite belirgin şekilde düşüyor.
 - **Kontroller:** kaydetmeden önce şunlar doğrulanıyor:
@@ -80,6 +83,14 @@ Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.
 
 - `ChunkRetriever.search(soru, k)` en yakın k chunk'ı puanı ve metadata'sıyla döndürüyor. Chatbotun "ilk n satır" adımı bunu kullanacak.
 - `eval/retrieval.jsonl`: 29 öğrenci sorusu ve her birinin doğru madde numarası. Ölçüler: Hit@1/3/5 ve MRR.
+- **Sonuç (e5-base, ONNX int8):**
+
+  | Hit@1 | Hit@3 | Hit@5 | MRR |
+  |---|---|---|---|
+  | 0.897 | 0.966 | 1.000 | 0.934 |
+
+  İlk 3'e giremeyen tek soru "NA notu ne anlama gelir?" (4. sırada): ilk sırayı NA'nın verildiği durumu anlatan 19. madde alıyor, tanım 26. maddede.
+- Skorlar dar bir aralıkta (doğru ve yanlış sonuçlar ≈ 0.80–0.86); ilk sıralar arasındaki fark çoğu zaman binde birler düzeyinde. Soru-cevap eşiği seçilirken bu dikkate alınacak.
 
 ## Klasör yapısı
 
