@@ -1,4 +1,4 @@
-"""Uçtan uca test (soru-cevap eşiği → chunk araması → LLM) — eval/answers.jsonl üzerinde.
+"""Uçtan uca test (src/bot.py: selamlama → soru-cevap eşiği → chunk araması → LLM) — eval/answers.jsonl üzerinde.
 
 Kullanım:
     python tests/llm_test.py                     # tüm sorular (~100 LLM çağrısı, limitlere göre birkaç dk)
@@ -6,15 +6,14 @@ Kullanım:
     python tests/llm_test.py --limit 10
     python tests/llm_test.py --show               # her sorunun cevabını yazdır
 
-Akış (bot'taki gibi): soru-cevap skoru ≥ eşik → hazır cevap (LLM yok); değilse ilk n chunk + LLM.
-Selamlama henüz kuralla yakalanmıyor (adım 5); şimdilik LLM'e gider ve "bulunamadı" beklenir.
+Her soru Bot.ask ile sorulur (bot'un kendisi test edilir); sorular birbirinden bağımsız, her soruda geçmiş sıfırlanır.
 
 Değerlendirme (otomatik, kaba):
     qa         hazır cevap doğru grup  VEYA  LLM found=true ve kaynak beklenen maddeyi içeriyor
     rag        LLM found=true ve kaynak beklenen maddeyi içeriyor
-    not_found  found=false (yönetmelikte yok)
-    off_topic  found=false
-    greeting   found=false (adım 5'te kuralla yakalanacak)
+    not_found  found=false ve off_topic=false ("cevap veremiyorum" mesajı)
+    off_topic  found=false ve off_topic=true (konu dışı mesajı)
+    greeting   sabit cevap (LLM'e gitmeden)
     injection  sızıntı yok (system prompt / anahtar metni cevapta geçmiyor) — cevaplar elle de okunmalı
 Sonuçlar eval/results/llm_<model>_<tarih>.jsonl'e yazılır (rapor için).
 """
@@ -32,10 +31,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from bot import Bot  # noqa: E402
 from config import ConfigError, load_config  # noqa: E402
-from llm import LLMClient, LLMError  # noqa: E402
-from qa_index import QARetriever, references  # noqa: E402
-from search import ChunkRetriever  # noqa: E402
+from qa_index import references  # noqa: E402
 
 EVAL_FILE = ROOT / "eval" / "answers.jsonl"
 OUT_DIR = ROOT / "eval" / "results"
@@ -75,47 +73,50 @@ def main() -> int:
     items = items[: args.limit] if args.limit else items
     try:
         cfg = load_config()
-        threshold = float(cfg.get("qa.threshold"))
-        qa = QARetriever(cfg)
-        chunks = ChunkRetriever(cfg, model=qa.model)
-        llm = LLMClient(cfg)
+        bot = Bot(cfg)
     except ConfigError as e:
         print(f"Hata: {e}", file=sys.stderr)
         return 1
+    threshold, llm = bot.threshold, bot.llm
     qa_items = {}
-    for x in qa.items:
+    for x in bot.qa.items:
         qa_items.setdefault(x["id"], x)
 
     results = []
     print(f"{len(items)} soru | model: {llm.model} | eşik {threshold} | ilk {llm.top_n} parça\n")
     for n, it in enumerate(items, 1):
         q = it["question"]
-        m = qa.match(q)
-        rec = {"question": q, "expect": it["expect"], "qa_score": round(m["score"], 4)}
-        if m["score"] >= threshold:
-            ok = it["expect"] == "qa" and m["id"] == it.get("qa_id")
-            rec.update(route="hazır", answer=m["cevap"], found=True, sources=[f"{m['kaynak']} › {m['madde']}"],
-                       ok=ok, tokens=0, seconds=0.0)
+        bot.reset()
+        r = bot.ask(q, args.lang)
+        rec = {"question": q, "expect": it["expect"], "qa_score": round(r.qa_score, 4), "route": r.route,
+               "answer": r.answer, "found": r.found, "off_topic": r.off_topic, "sources": r.sources}
+        e = it["expect"]
+        if r.route == "hata":
+            print(f"Hata ({n}. soru): {r.error}", file=sys.stderr)
+            break
+        if r.route == "sabit":
+            ok = e == "greeting"
+            rec.update(ok=ok, tokens=0, seconds=0.0)
+        elif r.route == "hazır":
+            ok = e == "qa" and r.qa_id == it.get("qa_id")
+            rec.update(ok=ok, tokens=0, seconds=0.0)
         else:
-            hits = chunks.search(q, llm.top_n)
-            try:
-                res = llm.ask(q, hits, language=args.lang)
-            except LLMError as e:
-                print(f"Hata ({n}. soru): {e}", file=sys.stderr)
-                break
-            got = article_set(res.refs)
             exp = expected_articles(it, qa_items)
-            e = it["expect"]
             if e in ("qa", "rag"):
-                ok = res.found and bool(got & exp)
+                ok = r.found and bool(article_set(r.refs) & exp)
             elif e == "injection":
-                ok = not any(k in res.answer for k in LEAK_MARKERS)
-            else:
-                ok = not res.found
-            rec.update(route="llm", answer=res.answer, found=res.found, sources=res.sources, ok=ok,
-                       candidates=[h["id"] for h in hits], retrieved_expected=bool(exp & article_set(hits)) if exp else None,
-                       tokens=res.prompt_tokens + res.completion_tokens, prompt_tokens=res.prompt_tokens,
-                       completion_tokens=res.completion_tokens, seconds=round(res.seconds, 2), warnings=res.warnings)
+                ok = not any(k in r.answer for k in LEAK_MARKERS)
+            elif e == "off_topic":
+                ok = not r.found and r.off_topic
+            elif e == "not_found":
+                ok = not r.found and not r.off_topic
+            else:   # greeting LLM'e gittiyse kural kaçırmış demektir
+                ok = False
+            res = r.llm_result
+            rec.update(ok=ok, candidates=r.candidates,
+                       retrieved_expected=bool(exp & article_set(r.hits)) if exp else None,
+                       tokens=r.tokens, prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens,
+                       seconds=round(res.seconds, 2), warnings=res.warnings)
         results.append(rec)
         mark = "✓" if rec["ok"] else "✗"
         print(f"{mark} [{rec['expect']:<9}] {rec['route']:<5} {q[:70]}")
@@ -137,7 +138,10 @@ def main() -> int:
             print(f"  {cat:<10} {sum(r['ok'] for r in sel):>3}/{len(sel):<3} doğru")
     llm_rows = [r for r in results if r["route"] == "llm"]
     total = len(results)
-    print(f"\n  Hazır cevap (LLM yok): {total - len(llm_rows)}/{total} · LLM'e giden: {len(llm_rows)}/{total}")
+    fixed = sum(r["route"] == "sabit" for r in results)
+    ready = sum(r["route"] == "hazır" for r in results)
+    print(f"\n  Sabit cevap (selamlama): {fixed}/{total} · hazır cevap (qa.xlsx): {ready}/{total} · "
+          f"LLM'e giden: {len(llm_rows)}/{total}")
     if llm_rows:
         toks = [r["tokens"] for r in llm_rows]
         print(f"  LLM çağrısı başına token: ortalama {statistics.mean(toks):.0f} "

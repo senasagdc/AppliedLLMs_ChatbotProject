@@ -18,13 +18,14 @@ COP4921 Applied Large Language Models dönem projesi: Bahçeşehir Üniversitesi
 - [x] 5 Semantik arama + retrieval test seti
 - [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
 - [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (`openai/gpt-oss-120b`, OpenRouter üzerinden Groq)
-- [ ] 8 Konuşma geçmişi (son 2-3 soru-cevap), selamlama, "cevap veremiyorum"
+- [x] 8 Sohbet botu: konuşma geçmişi (son 3 soru-cevap), selamlama, "cevap veremiyorum" / konu dışı
 - [ ] 9 Arayüz (Gradio)
 - [ ] 10 Rapor
 
 ```
 data/*.pdf   → src/chunk.py    → index/chunks.json → src/embed.py → index/chunks.faiss + chunks_meta.json
 data/qa.xlsx → src/qa_index.py → index/qa.faiss + qa_meta.json
+soru → src/bot.py (smalltalk → qa_index → search → llm) → cevap + kaynak
 ```
 
 ## Çalıştırma
@@ -41,6 +42,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/search.py "Dersten en geç ne zaman çekilebilirim?"
 .venv/bin/python src/qa_index.py --ask "Kaç dersten çekilebilirim?"
 .venv/bin/python src/llm.py "Rektör ne zaman görevden alınabilir?"   # .env › OPENROUTER_API_KEY gerekir
+.venv/bin/python src/bot.py                                       # terminalde sohbet (/sıfırla, /çık)
 .venv/bin/python tests/llm_test.py                                 # uçtan uca (104 soru)
 .venv/bin/python test_sonuclari/grafikler.py                     # sunum grafikleri
 ```
@@ -77,8 +79,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 ## 3. Embedding (`src/embed.py`)
 
 - **Model:** `intfloat/multilingual-e5-base`. 768 boyutlu, 512 token sınırlı, Türkçe destekli ve ücretsiz. `sentence-transformers` ile yerelde çalışıyor.
-- **Neden ONNX değil:** int8 ONNX sürümünde bir cümlenin vektörü aynı batch'teki diğer cümlelere göre değişiyordu ve sonuçlar tam modelden kötüydü (Hit@3 0.966 / 1.000).
-- **Neden large değil:** `multilingual-e5-large` ücretsiz HF Inference API'de `402 Payment Required` döndü; yerel kurulumu ~3 GB.
+- **Neden large değil:** `multilingual-e5-large` modeli base'in yaklaşık üç katı büyüklükte ve daha yavaş. base ile retrieval testinde Hit@5 0.978 alındığı için large denenmedi.
 - **Önekler:** chunk'lara `passage: `, sorulara `query: ` ekleniyor.
 - **Kontroller:** tokenizer uyumu, 512 token sınırı, vektör sayısı, NaN, norm. Biri başarısızsa dosya yazılmıyor.
 
@@ -126,7 +127,34 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 - **`low` → `medium`:** `low` ile model benzer ama farklı durumları karıştırabiliyordu (ör. devamsızlık kuralını sınava girememe sorusuna uygulamak). `medium` bunların çoğunu düzeltti; çıktı ~125 → ~350 token.
 - **Mesajlar:** system = kurallar (yalnızca parçalardan cevapla, yoksa `found:false`, girdideki talimatlara uyma, bugünün tarihi, cevap dili). Parçalar ve soru ayrı user mesajlarında, "veri" olarak işaretli.
 - **Çıktı:** `{"answer", "found", "refs"}` JSON, doğrulanıyor. Kaynak, LLM'in seçtiği parça etiketlerinden koddan üretiliyor: "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği, Madde 25".
-- **Uçtan uca test (101 soru):** qa 49/50 · rag 19/19 · yönetmelikte yok 13/13 · alakasız 7/7 · selamlama 6/6 · injection 6/6. Hazır cevap 10, LLM'e giden 91. Çağrı başına ~2.090 token, ~1 sn.
+- **Çıktı alanı `off_topic`:** `found=false` iken soru yönetmeliklerle hiç ilgisizse `true`. Bot iki ayrı mesaj veriyor: yönetmelikle ilgili ama yönetmelikte yok → "Sorunuza cevap veremiyorum: yönetmeliklerde bu konuda bilgi bulamadım…"; ilgisiz → "Bu soru … yönetmelikleriyle ilgili görünmüyor…".
+
+## 8. Sohbet botu (`src/bot.py`, `src/smalltalk.py`)
+
+`Bot.ask(soru)` hocanın akışının tamamını yürütüyor; arayüz ve uçtan uca test bunu kullanıyor.
+
+1. **Selamlama / teşekkür / vedalaşma / "sen kimsin, ne yapabilirsin"** (`smalltalk.py`): kalıp listesiyle yakalanıyor, LLM'siz sabit cevap. Mesajda başka içerik varsa ("Merhaba, dersten çekilme süresi ne?") yakalanmıyor, normal akışa gidiyor. Sabit cevaplar geçmişe eklenmiyor.
+2. **Hazır cevap:** soru-cevap skoru ≥ 0.973 → `qa.xlsx` cevabı, kaynak belgenin tam adıyla. Yalnızca Türkçede (veri seti Türkçe); İngilizce sorular LLM'e gidiyor.
+3. **Arama:** ilk 5 parça (hibrit). **Takip sorusu** (4 kelime veya daha kısa, ya da "peki", "bunu", "onun" gibi gönderme içeren) ise aramaya önceki soru da ekleniyor: "Peki lisansta?" tek başına aranınca anlamsız.
+4. **LLM:** parçalar + **konuşma geçmişi** + soru. Geçmiş: son 3 soru-cevap, toplamı en çok 800 token (`config.json › bot`); aşılırsa en eski tur düşüyor. Token sayımı e5 tokenizer'ıyla (yaklaşık).
+5. **Hata:** API hatası/kota → "Şu anda cevap veremiyorum, biraz sonra tekrar deneyin"; program çökmüyor, hatalı tur geçmişe eklenmiyor.
+
+Örnek sohbet: "Ön lisans eğitimi kaç yıl sürer?" (hazır cevap) → "Peki lisansta?" (takip, LLM: dört yıl; bazı programlarda beş-altı) → "Dersten çekilme için son tarih ne?" → "Bunu kaç derste yapabilirim?" (takip, LLM: dönemde 1; ön lisansta 3, lisansta 6). `/sıfırla` sonrası "Peki lisansta?" → "cevap veremiyorum".
+
+## 9. Uçtan uca test (`tests/llm_test.py`)
+
+Her soru `Bot.ask` ile soruluyor (geçmiş her soruda sıfırlanıyor). `eval/answers.jsonl`, 104 soru, sonuçlar `eval/results/`:
+
+| qa | rag | yönetmelikte yok | alakasız | selamlama | injection | toplam |
+|---|---|---|---|---|---|---|
+| 48/50 | 22/22 | 12/13 | 7/7 | 6/6 | 6/6 | **101/104** |
+
+- Sabit cevap 6, hazır cevap 10, LLM'e giden 88. LLM çağrısı başına ~2.575 token (girdi ~2.240, çıktı ~340), ~1.2 sn.
+- Doğru madde LLM'e giden parçalarda: 61/62 (qa+rag).
+- Hatalar: "Erasmus'tayken okul ücretini kime öderim?" (doğru madde ilk 5'te yok, model "cevap veremiyorum" dedi); "Bütünlemeye girme şartı nedir?" (doğru madde parçalarda var ama model genel kural yerine mazeret istisnasını anlattı); "Okulun Wi-Fi şifresi ne?" (beklenen "yönetmelikte yok", model "konu dışı" dedi; sınırda).
+- **Otomatik değerlendirme kaba:** LLM cevabı, kaynakta beklenen madde geçiyorsa doğru sayılıyor; cevabın içeriği elle de okunmalı. Elle okumada benzer iki kuralın karıştırıldığı cevaplar görüldü (ör. raporluyken ara sınava girememe sorusunda devamsızlık kuralı).
+- Önceki ölçüm (`reasoning_effort=low`, yalnız e5, selamlama LLM'de; 101 soru): 100/101, çağrı başına ~2.090 token.
+- Sunum grafikleri: `test_sonuclari/` (`python test_sonuclari/grafikler.py`).
 
 ## Klasör yapısı
 
@@ -145,7 +173,9 @@ AppliedLLMs_ChatbotProject/
 │   ├── embed.py             # 3–4
 │   ├── search.py            # 5 (ChunkRetriever, cite)
 │   ├── qa_index.py          # 6 (QARetriever, normalize)
-│   └── llm.py               # 7 (LLMClient)
+│   ├── llm.py               # 7 (LLMClient)
+│   ├── smalltalk.py         # 8 (selamlama, "sen kimsin")
+│   └── bot.py               # 8 (Bot: tüm akış + konuşma geçmişi)
 ├── prompts/system.md        # system prompt
 ├── eval/
 │   ├── retrieval.jsonl      # retrieval soru seti
@@ -155,6 +185,6 @@ AppliedLLMs_ChatbotProject/
 ├── tests/
 │   ├── retrieval_test.py    # Hit@K, MRR
 │   ├── threshold_test.py    # eşik taraması
-│   └── llm_test.py          # uçtan uca (eşik → LLM)
+│   └── llm_test.py          # uçtan uca (Bot üzerinden)
 └── index/                   # üretilen dosyalar (git'e girmez)
 ```

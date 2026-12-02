@@ -8,8 +8,8 @@ Kullanım:
     python src/llm.py "soru" --dry-run      # API'yi çağırmadan gidecek mesajları göster
     python src/llm.py --models              # sağlayıcıdaki modelleri listele
 
-Sağlayıcı: OpenAI-compatible API (şu an Groq). Değiştirmek için yalnızca config.json › llm › baseUrl ve
-model değişir (W08: GPT ↔ Qwen). Anahtar .env'de, adı config.json › llm › apiKeyEnv (varsayılan API_KEY).
+Sağlayıcı: OpenAI-compatible API (şu an OpenRouter, istekler Groq'a sabit). Değiştirmek için yalnızca
+config.json › llm › baseUrl ve model değişir (W08: GPT ↔ Qwen). Anahtar .env'de, adı config.json › llm › apiKeyEnv.
 
 Mesaj yapısı (prompt injection'a karşı: kullanıcı girdisi ve parçalar VERİ, kurallar yalnızca system'de):
     system     prompts/system.md (kurallar, bugünün tarihi, cevap dili, JSON biçimi)
@@ -17,7 +17,7 @@ Mesaj yapısı (prompt injection'a karşı: kullanıcı girdisi ve parçalar VER
     user/asst  (varsa) son 2-3 soru-cevap
     user       "KULLANICI SORUSU" — <soru>…</soru>
 
-Çıktı: {"answer": str, "found": bool, "refs": ["K1", …]}. json.loads + doğrulama. LLM madde numarası
+Çıktı: {"answer": str, "found": bool, "off_topic": bool, "refs": ["K1", …]}. json.loads + doğrulama. LLM madde numarası
 yazmaz, yalnızca parça etiketi seçer; kaynak gösterimi koddan üretilir (uydurma madde olamaz).
 """
 
@@ -35,9 +35,17 @@ from datetime import date
 from config import ROOT, ConfigError, load_config, load_env
 
 LANGUAGES = {"tr": "Türkçe", "en": "İngilizce (English)"}
-NOT_FOUND = {
-    "tr": "Sorunuza yönetmeliklerde cevap bulamadım. Öğrenci İşleri veya bölüm danışmanınızla iletişime geçebilirsiniz.",
-    "en": "I could not find an answer to your question in the regulations. You may contact the Student Affairs Office or your advisor.",
+NOT_FOUND = {   # yönetmelikle ilgili ama yönetmelikte yok
+    "tr": "Sorunuza cevap veremiyorum: yönetmeliklerde bu konuda bilgi bulamadım. Öğrenci İşleri veya bölüm "
+          "danışmanınızla iletişime geçebilirsiniz.",
+    "en": "I cannot answer your question: I could not find this in the regulations. You may contact the Student "
+          "Affairs Office or your advisor.",
+}
+OFF_TOPIC = {   # yönetmeliklerle ilgisiz
+    "tr": "Bu soru Bahçeşehir Üniversitesi yönetmelikleriyle ilgili görünmüyor. Yalnızca yönetmeliklerle (kayıt, "
+          "dersler, sınavlar, notlar, mezuniyet, üniversitenin yönetimi vb.) ilgili sorulara cevap verebilirim.",
+    "en": "This question does not seem to be about Bahçeşehir University's regulations. I can only answer questions "
+          "about the regulations (registration, courses, exams, grades, graduation, university governance, etc.).",
 }
 MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 
@@ -50,7 +58,8 @@ class LLMError(Exception):
 class LLMAnswer:
     answer: str
     found: bool
-    sources: list[str]                 # "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6"
+    sources: list[str]
+    off_topic: bool = False            # found=false ve soru yönetmeliklerle ilgisiz                 # "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6"
     refs: list[dict] = field(default_factory=list)   # kullanılan chunk'lar
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -158,6 +167,8 @@ class LLMClient:
                 return resp, time.perf_counter() - t0
             except RateLimitError as e:
                 wait = float(getattr(e, "response", None) and e.response.headers.get("retry-after") or 2 ** attempt * 5)
+                if wait > 60:   # günlük kota gibi uzun bekleme: boşuna deneme, hemen bildir
+                    raise LLMError(f"API kotası doldu, ~{wait / 60:.0f} dk sonra tekrar denenebilir.") from e
                 print(f"  (limit aşıldı, {wait:.0f} sn bekleniyor)", file=sys.stderr)
                 time.sleep(min(wait, 60))
             except APIConnectionError:
@@ -174,8 +185,8 @@ class LLMClient:
                 raise LLMError(f"API hatası {e.status_code}: {e}") from e
         raise LLMError("API 5 denemede cevap vermedi (limit veya bağlantı).")
 
-    def parse(self, raw: str, chunks: list[dict], language: str) -> tuple[str, bool, list[dict], list[str]]:
-        """JSON'u okur ve doğrular → (cevap, found, kullanılan chunk'lar, uyarılar)."""
+    def parse(self, raw: str, chunks: list[dict], language: str) -> tuple[str, bool, bool, list[dict], list[str]]:
+        """JSON'u okur ve doğrular → (cevap, found, off_topic, kullanılan chunk'lar, uyarılar)."""
         warnings = []
         try:
             data = json.loads(raw)
@@ -190,6 +201,10 @@ class LLMClient:
         answer = data.get("answer")
         found = data.get("found")
         refs = data.get("refs", [])
+        off_topic = data.get("off_topic", False)
+        if not isinstance(off_topic, bool):
+            warnings.append(f"off_topic bool değil ({off_topic!r})")
+            off_topic = str(off_topic).strip().lower() in ("true", "1", "evet", "yes")
         if not isinstance(answer, str):
             warnings.append("answer metin değil")
             answer = "" if answer is None else str(answer)
@@ -215,9 +230,11 @@ class LLMClient:
             found = False
         if found and not used:
             warnings.append("found=true ama refs boş → kaynak gösterilemiyor")
-        if not found:
-            answer, used = NOT_FOUND[language], []
-        return answer.strip(), found, used, warnings
+        if found:
+            off_topic = False
+        else:
+            answer, used = (OFF_TOPIC if off_topic else NOT_FOUND)[language], []
+        return answer.strip(), found, off_topic, used, warnings
 
     def ask(self, question: str, chunks: list[dict], history: list[tuple[str, str]] | None = None,
             language: str | None = None) -> LLMAnswer:
@@ -225,9 +242,9 @@ class LLMClient:
         messages = self.build_messages(question, chunks, history, language)
         resp, seconds = self._call(messages)
         raw = resp.choices[0].message.content or ""
-        answer, found, used, warnings = self.parse(raw, chunks, language)
+        answer, found, off_topic, used, warnings = self.parse(raw, chunks, language)
         usage = resp.usage
-        return LLMAnswer(answer=answer, found=found, sources=cite_sources(used), refs=used,
+        return LLMAnswer(answer=answer, found=found, sources=cite_sources(used), refs=used, off_topic=off_topic,
                          prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
                          completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
                          seconds=seconds, raw=raw, warnings=warnings)

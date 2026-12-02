@@ -30,8 +30,8 @@ from search import ChunkRetriever  # noqa: E402
 
 # Kayıtlı LLM test çıktıları: (etiket, dosya). Dosya adında reasoningEffort yok, burada elle eşleniyor.
 RUNS = {
-    "full_low": ("reasoningEffort low (tam test, 101 soru)", "llm_openai_gpt-oss-120b_20261202_0214.jsonl"),
-    "rag_medium": ("reasoningEffort medium (rag, 22 soru)", "llm_openai_gpt-oss-120b_20261202_1311.jsonl"),
+    "full_low": ("reasoningEffort low, yalnız e5 (101 soru)", "llm_openai_gpt-oss-120b_20261202_0214.jsonl"),
+    "full_medium": ("bot: medium + hibrit arama + selamlama (104 soru)", "llm_openai_gpt-oss-120b_20261202_1427.jsonl"),
 }
 THRESHOLD = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["qa"]["threshold"]
 CATS = ["qa", "rag", "not_found", "off_topic", "greeting", "injection"]
@@ -80,7 +80,7 @@ def retrieval(r: ChunkRetriever) -> None:
     ax.set_title(f"Retrieval: doğru madde ilk K parçada mı? (multilingual-e5-base, {len(r.chunks)} chunk)")
     ax.legend(loc="lower right", fontsize=8)
     fig.tight_layout()
-    fig.savefig(OUT / "1_retrieval.png")
+    fig.savefig(OUT / "1_retrieval.png", bbox_inches="tight")
     plt.close(fig)
 
 
@@ -138,13 +138,13 @@ def threshold(qa: QARetriever) -> None:
     a2.set_title("Eşik taraması: eşik ≥ 0.973'te yanlış hazır cevap 0")
     fig.suptitle(f"Hazır cevap eşiği ({len(rows) + len(neg)} örnek: test seti + biri-hariç)", fontsize=11)
     fig.tight_layout()
-    fig.savefig(OUT / "2_esik.png")
+    fig.savefig(OUT / "2_esik.png", bbox_inches="tight")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------- 3) uçtan uca
 def end_to_end() -> None:
-    label, fname = RUNS["full_low"]
+    label, fname = RUNS["full_medium"]
     rows = load_jsonl(ROOT / "eval" / "results" / fname)
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4), gridspec_kw={"width_ratios": [2.2, 1]})
     ok = [sum(r["ok"] for r in rows if r["expect"] == c) for c in CATS]
@@ -157,23 +157,25 @@ def end_to_end() -> None:
     a1.set_ylabel("doğru oranı")
     a1.set_title(f"Kategoriye göre doğru: {sum(ok)}/{sum(n)}")
 
-    routes = [sum(1 for r in rows if r["route"] != "llm"), sum(1 for r in rows if r["route"] == "llm")]
-    a2.pie(routes, labels=[f"hazır cevap\n(LLM yok) {routes[0]}", f"LLM {routes[1]}"],
-           colors=[GREEN, ORANGE], autopct="%1.0f%%", startangle=90, wedgeprops={"width": 0.45})
+    routes = [sum(1 for r in rows if r["route"] == k) for k in ("sabit", "hazır", "llm")]
+    wedges, *_ = a2.pie(routes, colors=[GRAY, GREEN, ORANGE], autopct="%1.0f%%", startangle=90,
+                        pctdistance=0.78, wedgeprops={"width": 0.45})
+    a2.legend(wedges, [f"sabit cevap (selamlama): {routes[0]}", f"hazır cevap (qa.xlsx): {routes[1]}",
+                       f"LLM: {routes[2]}"], loc="upper center", bbox_to_anchor=(0.5, 0.02), fontsize=8, frameon=False)
     a2.set_title("Sorular nereye gitti?")
-    fig.suptitle(f"Uçtan uca test — gpt-oss-120b (Groq), {label}", fontsize=11)
+    fig.suptitle(f"Uçtan uca test — gpt-oss-120b, {label}", fontsize=11)
     fig.tight_layout()
-    fig.savefig(OUT / "3_uctan_uca.png")
+    fig.savefig(OUT / "3_uctan_uca.png", bbox_inches="tight")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------- 4) low ↔ medium
 def low_vs_medium() -> None:
     low = load_jsonl(ROOT / "eval" / "results" / RUNS["full_low"][1])
-    med = load_jsonl(ROOT / "eval" / "results" / RUNS["rag_medium"][1])
-    qs = {r["question"] for r in med}
-    low = [r for r in low if r["question"] in qs and r["route"] == "llm"]  # aynı sorular
-    med = [r for r in med if r["question"] in {r["question"] for r in low} and r["route"] == "llm"]
+    med = load_jsonl(ROOT / "eval" / "results" / RUNS["full_medium"][1])
+    both = ({r["question"] for r in low if r["route"] == "llm"} & {r["question"] for r in med if r["route"] == "llm"})
+    low = [r for r in low if r["question"] in both]  # iki çalıştırmada da LLM'e giden aynı sorular
+    med = [r for r in med if r["question"] in both]
 
     def mean(rs, k):
         return sum(r[k] for r in rs) / len(rs)
@@ -184,9 +186,10 @@ def low_vs_medium() -> None:
                                          ("prompt_tokens", "girdi token (ort.)", "{:.0f}")]):
         bar_labels(ax, ax.bar(["low", "medium"], [mean(low, k), mean(med, k)], color=[GRAY, BLUE]), fmt)
         ax.set_title(title)
-    fig.suptitle(f"reasoningEffort low ↔ medium (aynı {len(low)} rag sorusu, LLM başına)", fontsize=11)
+    fig.suptitle(f"reasoningEffort low ↔ medium (iki testte de LLM'e giden aynı {len(low)} soru, çağrı başına)",
+                 fontsize=11)
     fig.tight_layout()
-    fig.savefig(OUT / "4_low_medium.png")
+    fig.savefig(OUT / "4_low_medium.png", bbox_inches="tight")
     plt.close(fig)
 
 

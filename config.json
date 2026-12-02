@@ -39,6 +39,10 @@
   "qa": {
     "threshold": 0.973
   },
+  "bot": {
+    "historyTurns": 3,
+    "historyMaxTokens": 800
+  },
   "llm": {
     "provider": "openrouter",
     "baseUrl": "https://openrouter.ai/api/v1",
