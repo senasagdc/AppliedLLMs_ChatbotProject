@@ -28,19 +28,30 @@
     "batchSize": 32
   },
   "retrieval": {
-    "topK": 5
+    "topK": 5,
+    "hybrid": {
+      "enabled": true,
+      "stem": 5,
+      "rrfK": 60,
+      "bm25Weight": 0.5
+    }
   },
   "qa": {
     "threshold": 0.973
   },
   "llm": {
-    "provider": "groq",
-    "baseUrl": "https://api.groq.com/openai/v1",
+    "provider": "openrouter",
+    "baseUrl": "https://openrouter.ai/api/v1",
     "model": "openai/gpt-oss-120b",
     "reasoningEffort": "medium",
-    "apiKeyEnv": "API_KEY",
+    "providerRouting": {
+      "order": ["groq"],
+      "allow_fallbacks": false,
+      "require_parameters": true
+    },
+    "apiKeyEnv": "OPENROUTER_API_KEY",
     "temperature": 0.1,
-    "maxTokens": 700,
+    "maxTokens": 1500,
     "topN": 5,
     "language": "tr",
     "systemPrompt": "prompts/system.md"

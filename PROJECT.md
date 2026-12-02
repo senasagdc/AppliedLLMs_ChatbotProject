@@ -4,26 +4,27 @@ COP4921 Applied Large Language Models (BAU, 2026-27 Güz) dönem projesi. Konu: 
 
 **Repo:** https://github.com/senasagdc/AppliedLLMs_ChatbotProject · **Son teslim: 6 Aralık 2026** (kod + rapor, Teams üzerinden).
 
-## Kaldığımız yer (02.12.2026)
+## Kaldığımız yer (02.12.2026, akşam)
 
-- **Bitti:** iki belge → chunking (146 chunk) → e5-base → FAISS → retrieval testi; soru-cevap seti (144 grup, 329 soru) → soru FAISS'i → eşik 0.973; **LLM çağrısı** (Groq, `openai/gpt-oss-120b`), uçtan uca test **100/101**. Hocanın 1-5. istekleri tamam.
-- **Yarın (03.12) önce:** `tests/llm_test.py` (reasoningEffort medium ile tam test henüz koşulmadı) ve `src/llm.py "soru"` ile hızlı kontrol (kullanıcı). Cevaplar elle de okunmalı (aşağıda 02.12 "Elle okumada bulunan hata"). Sonra **adım 4: konuşma geçmişi** (`src/bot.py`). `LLMClient.ask(..., history=[(soru, cevap), …])` geçmişi zaten mesajlara ekliyor; kalan iş bot'ta son 2-3 soru-cevabı tutmak ve takip sorusunda retrieval'a önceki soruyu katmak.
-- **LLM anahtarı:** `.env` › `API_KEY` (Groq). Model değiştirmek için yalnızca `config.json › llm` (`baseUrl`, `model`, `reasoningEffort`). Groq'taki modeller: `python src/llm.py --models`.
-- **Çalıştırma: yalnızca yerel.** Colab notebook 02.12'de silindi. Proje kökünde `.venv` (sentence-transformers + torch), model `~/.cache/huggingface`'te. `index/` git'e girmiyor; `src/chunk.py` → `src/embed.py` → `src/qa_index.py` ile yeniden üretilir (~20 sn).
-- **Disk:** 02.12'de ~33 GB boş (eskiden ~3.5 GB'tı). Proje bitince `.venv` ve model cache silinecek.
-- **Kod yapısı:** `src/chunk.py`, `src/embed.py`, `src/search.py` (`ChunkRetriever`, `cite`), `src/qa_index.py` (`QARetriever`, `normalize`), `src/config.py`. `ChunkRetriever(model=...)` / `QARetriever(model=...)` modeli paylaşabiliyor (bir kez yüklenir).
+- **Bitti:** iki belge → chunking (146 chunk) → e5-base → FAISS (+ BM25 hibrit) → retrieval testi; soru-cevap seti (147 grup, 339 soru) → soru FAISS'i → eşik 0.973; **LLM çağrısı** (`openai/gpt-oss-120b`, OpenRouter → Groq, `reasoningEffort: medium`). Hocanın 1-5. istekleri tamam. Sunum grafikleri `test_sonuclari/`.
+- **Sıradaki:** **adım 4: konuşma geçmişi** (`src/bot.py`). `LLMClient.ask(..., history=[(soru, cevap), …])` geçmişi zaten mesajlara ekliyor; kalan iş bot'ta son 2-3 soru-cevabı tutmak ve takip sorusunda retrieval'a önceki soruyu katmak. Bot'ta API hatası (kota/limit) kullanıcıya kibar mesajla gösterilmeli.
+- **Tam test (104 soru) `medium` + hibritle henüz koşulmadı**; rapordan önce bir kez koşulacak, sonra `python test_sonuclari/grafikler.py` (`RUNS` güncellenmeli). Demo günü test koşulmayacak.
+- **LLM anahtarı:** `.env` › `OPENROUTER_API_KEY` (OpenRouter, ücretli, kredi limitli). Eski Groq anahtarı `.env`'den çıkarıldı. Model/sağlayıcı yalnızca `config.json › llm` (`baseUrl`, `model`, `reasoningEffort`, `providerRouting`).
+- **Çalıştırma: yalnızca yerel.** Proje kökünde `.venv` (sentence-transformers + torch, rank_bm25, matplotlib), model `~/.cache/huggingface`'te. `index/` git'e girmiyor; `src/chunk.py` → `src/embed.py` → `src/qa_index.py` ile yeniden üretilir (~20 sn).
+- **Disk:** 02.12'de ~33 GB boş. Proje bitince `.venv` ve model cache silinecek.
+- **Kod yapısı:** `src/chunk.py`, `src/embed.py`, `src/search.py` (`ChunkRetriever`, `cite`, hibrit), `src/qa_index.py` (`QARetriever`, `normalize`), `src/llm.py` (`LLMClient`), `src/config.py`. `ChunkRetriever(model=...)` / `QARetriever(model=...)` modeli paylaşabiliyor.
 - **Çıktılarda kaynak gösterilecek**, belgenin **tam adıyla**: "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6" (`search.cite`). Hazır cevaplarda kaynak `qa.xlsx`'in `kaynak` + `madde` sütunlarından, LLM cevaplarında chunk metadata'sından (`document`, `article`).
-- **Git kuralları:** commit mesajlarında yapay zekâ adı/Co-Authored-By yok. `--amend` ve force push yok (bir kerelik istisna: 01.12'de commit mesajları temizlendi).
+- **Git kuralları:** commit mesajlarında yapay zekâ adı/Co-Authored-By yok. `--amend` ve force push yok.
 
 ## Hocanın istekleri → durum
 
 | # | İstek | Durum |
 |---|---|---|
-| 1 | Veri yapısı: konu ile ilgili bilgi cümleleri + soru-cevap ikilileri | ✅ 146 chunk (2 belge) + `data/qa.xlsx` (144 grup, 329 soru) |
+| 1 | Veri yapısı: konu ile ilgili bilgi cümleleri + soru-cevap ikilileri | ✅ 146 chunk (2 belge) + `data/qa.xlsx` (147 grup, 339 soru) |
 | 2 | Soru, verideki bir soruya eşik değeri veya üzerinde benziyorsa → hazır cevap, **LLM çağrısı yok** | ✅ `QARetriever.match`, eşik 0.973 (`config.json › qa.threshold`); bot'a bağlanması adım 4-5'te |
-| 3 | Benzerlik için semantic search (FAISS) | ✅ iki indeks: chunk'lar + sorular |
+| 3 | Benzerlik için semantic search (FAISS) | ✅ iki indeks: chunk'lar + sorular; chunk aramasında BM25 hibrit |
 | 4 | Eşik altıysa → tüm veriyle kurulmuş ikinci benzerlik modeli, en yakın ilk n satır | ✅ `ChunkRetriever.search(soru, n)` hazır |
-| 5 | Soru + ilk n satır ile LLM çağrısı | ✅ `src/llm.py`, Groq `gpt-oss-120b`, uçtan uca 100/101 |
+| 5 | Soru + ilk n satır ile LLM çağrısı | ✅ `src/llm.py`, `gpt-oss-120b` (OpenRouter → Groq), uçtan uca 100/101 (low); rag 22/22 retrieval tavanı (medium + hibrit) |
 | 6 | Takip soruları: son 2-3 soru-cevap LLM çağrısına eklenecek | ⬜ |
 | 7 | Veride olmayan sorulara "sorunuza cevap veremiyorum" | ⬜ |
 | 8 | Selamlama, "sen kimsin" gibi basit sorular | ⬜ |
@@ -128,6 +129,17 @@ data/qa.xlsx → src/qa_index.py → index/qa.faiss + index/qa_meta.json (QARetr
   - Bu 3 soru `eval/answers.jsonl`'e rag olarak eklendi (104 soru). **Tam test medium ile henüz yeniden koşulmadı** (yarın).
   - Olası sonraki adımlar: topN 5 → 8; retrieval'da sorgu genişletme; ya da hazır cevap setine bu sorular.
 - **Chunking kontrolü** (bir kerelik): 146 id benzersiz, maddeler eksiksiz (1-43, 1-50), sınır aşan yok, İngilizce metin / RG tablosu / değişiklik notu sızıntısı yok, iki maddeyi karıştıran chunk yok. PDF'te olup chunk'larda olmayan kelimeler yalnızca bilerek atlanan dipnotlar ve değişiklik notları.
+
+### 02.12.2026 (akşam)
+- **`maxTokens` 700 → 1500.** `medium`'da düşünme token'ları da bu sınıra dahil; 700'de JSON yarım kalabilirdi.
+- **`medium` ile rag testi:** 21/22. "Finale giremezsem" ve "finale geç kaldım" düzeldi. Kalan "Raporluyken ara sınava giremedim": doğru madde (23) e5'te 10. sırada, model Madde 19'u (devamsızlık) uyguluyor.
+- **Prompt'a "doğrudan kural yoksa found=false" eki denendi:** rag 21/22, not_found 13/13; hedef soruyu düzeltmedi, geri alındı. Sorun prompt değil retrieval.
+- **Hibrit arama (BM25 + e5, RRF).** Prototipte varyantlar: kırpmasız BM25 kötü (iki kaçak 22./26. sıra); 5 harf kök + BM25 ağırlığı 0.5 + k=60 seçildi. Retrieval (45): Hit@1 0.844 → 0.822, Hit@3/5 aynı (0.956/0.978), MRR 0.895 → 0.892. answers.jsonl qa+rag (72) ilk 5'te doğru madde 70 → 71. "Raporluyken ara sınav" sorusunda Madde 23 10. → 4. sıra. "Erasmus'tayken ücret" hâlâ 13. (chunk metni sorunu, bakılmadı). Kapatmak: `retrieval.hybrid.enabled: false`.
+- **Groq ücretsiz katman limitleri** (API hata mesajından): dakikada 8.000 token, **günde 200.000 token (kayan 24 saat)**, günde 1.000 istek. `medium` ile günde ~80 LLM sorusu; tam test sığmıyor. Gün içinde testler kotayı bitirdi.
+- **OpenRouter'a geçildi**, model aynı (`openai/gpt-oss-120b`). İlk denemede istekler farklı altyapılara (BaseTen vb.) gitti, 22 sorudan 2'sinde bozuk JSON. `providerRouting: {order: [groq], allow_fallbacks: false, require_parameters: true}` ile Groq'a sabitlendi; iki soru düzeldi.
+- **medium + hibrit + OpenRouter rag testi:** retrieval tavanı 22/22. Elle okuma: "Raporluyken ara sınava giremedim" cevabı hâlâ Madde 19 mantığını kullanıyor (test, kaynakta Madde 23 geçtiği için doğru saydı). **Bilinen sınırlama, raporda yazılacak:** model, iki benzer kural aynı anda önündeyken yanlışını seçebiliyor.
+- **qa.xlsx:** mazeret sınavı grupları eklendi (q145 ara sınav mazereti, q146 final dönemini kapsayan uzun süreli mazeret, q147 bütünlemenin mazereti; Madde 23). Eşik 0.973'te yanlış hazır cevap hâlâ 0. Test sorularıyla benzerlik 0.95 civarı (doğru grup, eşik altı), yani yalnızca yakın ifadelerde hazır cevap veriyor.
+- **Sunum grafikleri:** `test_sonuclari/grafikler.py` → retrieval, eşik, uçtan uca, low↔medium. low çalıştırmasının `seconds` alanına 429 beklemeleri girmiş, süre karşılaştırılmıyor.
 
 ## Sıradaki adımlar
 

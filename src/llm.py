@@ -100,6 +100,9 @@ class LLMClient:
         self.key_env = cfg.get("llm.apiKeyEnv", "API_KEY")
         # gpt-oss gibi "düşünen" modellerde düşünme miktarı (low/medium/high); diğer modellerde null bırak
         self.reasoning_effort = cfg.get("llm.reasoningEffort", None)
+        # OpenRouter: isteğin hangi altyapıya gideceği (ör. {"order": ["groq"], "allow_fallbacks": false}).
+        # Sabitlenmezse her istek farklı sağlayıcıya gidebiliyor; bazıları JSON modunda bozuk çıktı verdi.
+        self.provider_routing = cfg.get("llm.providerRouting", None)
         self._client = None
 
     @property
@@ -144,6 +147,8 @@ class LLMClient:
         from openai import APIConnectionError, APIStatusError, RateLimitError
 
         extra = {"reasoning_effort": self.reasoning_effort} if self.reasoning_effort else {}
+        if self.provider_routing:
+            extra["extra_body"] = {"provider": self.provider_routing}
         for attempt in range(5):
             try:
                 t0 = time.perf_counter()    # yalnızca başarılı denemenin süresi (limit beklemeleri hariç)

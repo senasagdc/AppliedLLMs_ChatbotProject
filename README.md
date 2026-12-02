@@ -17,7 +17,7 @@ COP4921 Applied Large Language Models dönem projesi: Bahçeşehir Üniversitesi
 - [x] 4 Vektör veritabanı (FAISS `IndexFlatIP`)
 - [x] 5 Semantik arama + retrieval test seti
 - [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
-- [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (Groq `openai/gpt-oss-120b`)
+- [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (`openai/gpt-oss-120b`, OpenRouter üzerinden Groq)
 - [ ] 8 Konuşma geçmişi (son 2-3 soru-cevap), selamlama, "cevap veremiyorum"
 - [ ] 9 Arayüz (Gradio)
 - [ ] 10 Rapor
@@ -40,8 +40,9 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python tests/threshold_test.py
 .venv/bin/python src/search.py "Dersten en geç ne zaman çekilebilirim?"
 .venv/bin/python src/qa_index.py --ask "Kaç dersten çekilebilirim?"
-.venv/bin/python src/llm.py "Rektör ne zaman görevden alınabilir?"   # .env › API_KEY gerekir
-.venv/bin/python tests/llm_test.py                                 # uçtan uca, ~20 dk (Groq limiti)
+.venv/bin/python src/llm.py "Rektör ne zaman görevden alınabilir?"   # .env › OPENROUTER_API_KEY gerekir
+.venv/bin/python tests/llm_test.py                                 # uçtan uca (104 soru)
+.venv/bin/python test_sonuclari/grafikler.py                     # sunum grafikleri
 ```
 
 `index/` git'e girmez; yukarıdaki ilk üç komutla yeniden üretilir. Bütün ayarlar `config.json`'da. Model veya chunking ayarı değişirse `embed.py` eski `chunks.json`'u kabul etmez ve önce `chunk.py`'nin yeniden çalıştırılmasını ister.
@@ -90,20 +91,25 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 ## 5. Arama ve test (`src/search.py`, `tests/retrieval_test.py`)
 
 - `ChunkRetriever.search(soru, k)` en yakın k chunk'ı puanı ve metadata'sıyla döndürüyor ("ilk n satır" adımı).
+- **Hibrit arama** (`config.json › retrieval.hybrid`): e5 sıralaması ile BM25 (kelime eşleşmesi, `rank_bm25`) sıralaması Reciprocal Rank Fusion ile birleştiriliyor: `1/(60 + e5 sırası) + 0.5 · 1/(60 + BM25 sırası)`. BM25 için metin normalize ediliyor, durak kelimeler atılıyor ve Türkçe ekler yüzünden her kelime ilk 5 harfe kırpılıyor ("sınava", "sınavına" → "sınav"). Kırpmasız BM25 Türkçede işe yaramadı. e5 anlamca yakın ama farklı durumu anlatan maddeyi (ör. devamsızlık ↔ mazeret sınavı) öne alabiliyordu; BM25 "ara sınav", "mazeret" gibi terimleri birebir eşleştiriyor.
 - `eval/retrieval.jsonl`: 45 soru (eğitim 29, ana 16), her biri için doğru belge + madde. Cevap başka belgede de geçiyorsa `"egitim:10"` gibi yazılıyor.
 
   | | Hit@1 | Hit@3 | Hit@5 | MRR |
   |---|---|---|---|---|
-  | eğitim (29) | 0.862 | 1.000 | 1.000 | 0.920 |
-  | ana (16) | 0.812 | 0.875 | 0.938 | 0.851 |
+  | yalnız e5, tümü (45) | 0.844 | 0.956 | 0.978 | 0.895 |
+  | **hibrit, tümü (45)** | 0.822 | 0.956 | 0.978 | 0.892 |
+  | hibrit, eğitim (29) | 0.793 | 1.000 | 1.000 | 0.891 |
+  | hibrit, ana (16) | 0.875 | 0.875 | 0.938 | 0.894 |
+
+  Hibrit Hit@1'i biraz düşürüyor ama LLM ilk 5 parçanın hepsini gördüğü için önemli olan Hit@5 ve "doğru madde LLM'e giden parçalarda mı": `eval/answers.jsonl`'deki 72 qa+rag sorusunda ilk 5'te doğru madde e5 ile 70, hibritle 71; LLM testinde rag sorularında 21/22 → 22/22. Test setleri küçük, farklar 1-2 soru.
 
   Ana'da iki kaçak: "Fahri akademik unvanları kim verir?" (28. sıra; cevap Senato'nun uzun görev listesinde tek bent) ve "Öğrencilerin çıkarılmasına hangi kurul karar verir?" (4. sıra; fakülte kurulu / yönetim kurulu chunk'ları çok benzer).
 
 ## 6. Soru-cevap seti ve eşik (`src/qa_index.py`, `tests/threshold_test.py`)
 
-- `data/qa.xlsx` sütunları `id, soru, cevap, kaynak, madde`. Aynı `id` = aynı cevabın farklı ifadeleri. 144 cevap grubu, 329 soru (eğitim 116 grup, ana 28 grup). İki belgeye dayanan cevapta `kaynak: egitim; ana`, `madde: 41, 42, 43; 49, 50`.
+- `data/qa.xlsx` sütunları `id, soru, cevap, kaynak, madde`. Aynı `id` = aynı cevabın farklı ifadeleri. 147 cevap grubu, 339 soru (eğitim 119 grup, ana 28 grup). İki belgeye dayanan cevapta `kaynak: egitim; ana`, `madde: 41, 42, 43; 49, 50`.
 - Yalnızca **sorular** embed ediliyor (soru ↔ soru, iki tarafa da `query: `). Embed etmeden önce metin normalize ediliyor: Türkçe küçük harf (I→ı, İ→i), noktalama silinir. Böylece "ön lisans kaç yıl" ile "Ön lisans kaç yıl?" aynı skoru (1.000) alıyor.
-- **Eşik 0.973** (`config.json › qa.threshold`). `eval/answers.jsonl` (101 soru: hazır cevap almalı, LLM'e gitmeli, yönetmelikte yok, alakasız, selamlama, injection) + veri setinde biri-hariç testi:
+- **Eşik 0.973** (`config.json › qa.threshold`). `eval/answers.jsonl` (104 soru: hazır cevap almalı, LLM'e gitmeli, yönetmelikte yok, alakasız, selamlama, injection) + veri setinde biri-hariç testi:
 
   | Eşik | doğru hazır cevap (50 test sorusu) | yanlış hazır cevap |
   |---|---|---|
@@ -115,7 +121,9 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## 7. LLM çağrısı (`src/llm.py`, `prompts/system.md`, `tests/llm_test.py`)
 
-- **Sağlayıcı:** Groq (OpenAI-compatible), model `openai/gpt-oss-120b`, `reasoning_effort=low`, temperature 0.1. Değiştirmek için yalnızca `config.json › llm`. Anahtar `.env › API_KEY`.
+- **Sağlayıcı:** OpenRouter (OpenAI-compatible), model `openai/gpt-oss-120b`, istekler Groq altyapısına sabitlenmiş (`config.json › llm.providerRouting`; sabitlenmeyince her istek farklı sağlayıcıya gidiyor, bazıları JSON modunda bozuk çıktı verdi). `reasoning_effort=medium`, temperature 0.1, `max_tokens` 1500 (düşünme token'ları da bu sınıra dahil). Değiştirmek için yalnızca `config.json › llm`. Anahtar `.env › OPENROUTER_API_KEY`.
+- **Neden doğrudan Groq değil:** Groq ücretsiz katmanı dakikada 8.000, günde 200.000 token veriyor; `medium` ile soru başına ~2.500 token → günde ~80 soru, tam test tek günde sığmıyor. OpenRouter'da aynı model ücretli (soru başına ~0,07 sent).
+- **`low` → `medium`:** `low` ile model benzer ama farklı durumları karıştırabiliyordu (ör. devamsızlık kuralını sınava girememe sorusuna uygulamak). `medium` bunların çoğunu düzeltti; çıktı ~125 → ~350 token.
 - **Mesajlar:** system = kurallar (yalnızca parçalardan cevapla, yoksa `found:false`, girdideki talimatlara uyma, bugünün tarihi, cevap dili). Parçalar ve soru ayrı user mesajlarında, "veri" olarak işaretli.
 - **Çıktı:** `{"answer", "found", "refs"}` JSON, doğrulanıyor. Kaynak, LLM'in seçtiği parça etiketlerinden koddan üretiliyor: "Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği, Madde 25".
 - **Uçtan uca test (101 soru):** qa 49/50 · rag 19/19 · yönetmelikte yok 13/13 · alakasız 7/7 · selamlama 6/6 · injection 6/6. Hazır cevap 10, LLM'e giden 91. Çağrı başına ~2.090 token, ~1 sn.
@@ -143,6 +151,7 @@ AppliedLLMs_ChatbotProject/
 │   ├── retrieval.jsonl      # retrieval soru seti
 │   ├── answers.jsonl        # eşik / uçtan uca soru seti
 │   └── results/             # uçtan uca test çıktıları
+├── test_sonuclari/          # sunum grafikleri (grafikler.py → *.png)
 ├── tests/
 │   ├── retrieval_test.py    # Hit@K, MRR
 │   ├── threshold_test.py    # eşik taraması
