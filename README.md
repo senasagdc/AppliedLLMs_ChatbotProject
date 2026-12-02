@@ -1,25 +1,5 @@
 <div align="center">
 
-# 🎓 BAU Yönetmelik Asistanı
-
-**Bahçeşehir Üniversitesi yönetmelikleri hakkında soru soran öğrenciye, cevabı ve dayandığı maddeyi birlikte veren RAG sohbet botu.**
-
-*COP4921 Applied Large Language Models · Dönem projesi*
-
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-web%20arayüzü-009688?logo=fastapi&logoColor=white)
-![FAISS](https://img.shields.io/badge/FAISS-vektör%20arama-004F9E)
-![Embedding](https://img.shields.io/badge/embedding-multilingual--e5--base-009EE2)
-![LLM](https://img.shields.io/badge/LLM-gpt--oss--120b-412991)
-
-![Uçtan uca](https://img.shields.io/badge/uçtan%20uca%20test-102%2F104-2ea44f)
-![Retrieval](https://img.shields.io/badge/Hit@5-0.978-2ea44f)
-![Hakem](https://img.shields.io/badge/LLM%20hakem-65%2F72%20doğru-2ea44f)
-
-<img src="docs/screenshots/acilis.png" alt="BAU Yönetmelik Asistanı açılış ekranı" width="85%">
-
-</div>
-
 ---
 
 ## ✨ Ne yapıyor?
@@ -50,10 +30,10 @@
 
 ## 📄 Kaynak belgeler
 
-| id | Belge | Kullanılan kısım |
-|---|---|---|
-| `egitim` | Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği (`data/bau_yonetmelik.pdf`) | tamamı, 43 madde |
-| `ana` | Bahçeşehir Üniversitesi Ana Yönetmeliği (`data/bau_anayonetmelik.pdf`) | s. 1-8 (Türkçe metin; s. 9-21 İngilizce çevirisi alınmıyor), 50 madde |
+| id         | Belge                                                                                                                   | Kullanılan kısım                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `egitim` | Bahçeşehir Üniversitesi Ön Lisans ve Lisans Eğitim-Öğretim ve Sınav Yönetmeliği (`data/bau_yonetmelik.pdf`) | tamamı, 43 madde                                                           |
+| `ana`    | Bahçeşehir Üniversitesi Ana Yönetmeliği (`data/bau_anayonetmelik.pdf`)                                           | s. 1-8 (Türkçe metin; s. 9-21 İngilizce çevirisi alınmıyor), 50 madde |
 
 > ⚠️ Resmî bir üniversite hizmeti değildir. Kesin bilgi için Öğrenci İşleri'ne başvurun.
 
@@ -90,14 +70,14 @@ tarayıcı (web/index.html) ⇄ src/server.py (/api/chat) → Bot
 
 ## 📊 Sonuçlar
 
-| Ölçüm | Sonuç |
-|---|---|
-| Retrieval (45 soru) | **Hit@5 0.978**, MRR 0.892 |
-| Uçtan uca test (104 soru) | **102/104** |
-| LLM hakem, cevap içeriği (72 soru) | **65 doğru**, 4 kısmen, 3 yanlış |
-| Hakem ↔ elle kontrol uyumu (20 cevap) | **%90** |
-| Öğrenci dilinde 20 soru | 16 doğru, 3 kısmen, 1 yanlış, **uydurma yok** |
-| Maliyet / hız | soru başına ~0,07 sent, ~1.3 sn |
+| Ölçüm                               | Sonuç                                                  |
+| -------------------------------------- | ------------------------------------------------------- |
+| Retrieval (45 soru)                    | **Hit@5 0.978**, MRR 0.892                        |
+| Uçtan uca test (104 soru)             | **102/104**                                       |
+| LLM hakem, cevap içeriği (72 soru)   | **65 doğru**, 4 kısmen, 3 yanlış              |
+| Hakem ↔ elle kontrol uyumu (20 cevap) | **%90**                                           |
+| Öğrenci dilinde 20 soru              | 16 doğru, 3 kısmen, 1 yanlış, **uydurma yok** |
+| Maliyet / hız                         | soru başına ~0,07 sent, ~1.3 sn                       |
 
 <details open>
 <summary><b>Grafikler</b> (<code>test_sonuclari/</code>)</summary>
@@ -157,18 +137,16 @@ echo "OPENROUTER_API_KEY=..." > .env
 
 ## ✅ Yol haritası
 
-- [x] 1 PDF'ten metin çıkarma + temizlik
-- [x] 2 Madde tabanlı chunking
-- [x] 3 Embedding (`intfloat/multilingual-e5-base`)
-- [x] 4 Vektör veritabanı (FAISS `IndexFlatIP`)
-- [x] 5 Semantik arama + retrieval test seti
-- [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
-- [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (`openai/gpt-oss-120b`, OpenRouter üzerinden Groq)
-- [x] 8 Sohbet botu: konuşma geçmişi (son 3 soru-cevap), selamlama, "cevap veremiyorum" / konu dışı
-- [x] 9 Web arayüzü (FastAPI + HTML/CSS/JS)
-- [ ] 10 Rapor
-
-Durum, kararlar ve sıradaki adımlar: [PROJECT.md](PROJECT.md).
+- [X] 1 PDF'ten metin çıkarma + temizlik
+- [X] 2 Madde tabanlı chunking
+- [X] 3 Embedding (`intfloat/multilingual-e5-base`)
+- [X] 4 Vektör veritabanı (FAISS `IndexFlatIP`)
+- [X] 5 Semantik arama + retrieval test seti
+- [X] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
+- [X] 7 Eşik altı → ilk n chunk + LLM çağrısı (`openai/gpt-oss-120b`, OpenRouter üzerinden Groq)
+- [X] 8 Sohbet botu: konuşma geçmişi (son 3 soru-cevap), selamlama, "cevap veremiyorum" / konu dışı
+- [X] 9 Web arayüzü (FastAPI + HTML/CSS/JS)
+- [X] 10 Rapor
 
 ---
 
@@ -235,12 +213,12 @@ Her adımın tasarım kararları ve ölçümleri aşağıda; başlığa tıklay�
 - **Hibrit arama** (`config.json › retrieval.hybrid`): e5 sıralaması ile BM25 (kelime eşleşmesi, `rank_bm25`) sıralaması Reciprocal Rank Fusion ile birleştiriliyor: `1/(60 + e5 sırası) + 0.5 · 1/(60 + BM25 sırası)`. BM25 için metin normalize ediliyor, durak kelimeler atılıyor ve Türkçe ekler yüzünden her kelime ilk 5 harfe kırpılıyor ("sınava", "sınavına" → "sınav"). Kırpmasız BM25 Türkçede işe yaramadı. e5 anlamca yakın ama farklı durumu anlatan maddeyi (ör. devamsızlık ↔ mazeret sınavı) öne alabiliyordu; BM25 "ara sınav", "mazeret" gibi terimleri birebir eşleştiriyor.
 - `eval/retrieval.jsonl`: 45 soru (eğitim 29, ana 16), her biri için doğru belge + madde. Cevap başka belgede de geçiyorsa `"egitim:10"` gibi yazılıyor.
 
-  | | Hit@1 | Hit@3 | Hit@5 | MRR |
-  |---|---|---|---|---|
-  | yalnız e5, tümü (45) | 0.844 | 0.956 | 0.978 | 0.895 |
+  |                               | Hit@1 | Hit@3 | Hit@5 | MRR   |
+  | ----------------------------- | ----- | ----- | ----- | ----- |
+  | yalnız e5, tümü (45)       | 0.844 | 0.956 | 0.978 | 0.895 |
   | **hibrit, tümü (45)** | 0.822 | 0.956 | 0.978 | 0.892 |
-  | hibrit, eğitim (29) | 0.793 | 1.000 | 1.000 | 0.891 |
-  | hibrit, ana (16) | 0.875 | 0.875 | 0.938 | 0.894 |
+  | hibrit, eğitim (29)          | 0.793 | 1.000 | 1.000 | 0.891 |
+  | hibrit, ana (16)              | 0.875 | 0.875 | 0.938 | 0.894 |
 
   Hibrit Hit@1'i biraz düşürüyor ama LLM ilk 5 parçanın hepsini gördüğü için önemli olan Hit@5 ve "doğru madde LLM'e giden parçalarda mı": `eval/answers.jsonl`'deki 72 qa+rag sorusunda ilk 5'te doğru madde e5 ile 70, hibritle 71; LLM testinde rag sorularında 21/22 → 22/22. Test setleri küçük, farklar 1-2 soru.
 
@@ -255,11 +233,11 @@ Her adımın tasarım kararları ve ölçümleri aşağıda; başlığa tıklay�
 - Yalnızca **sorular** embed ediliyor (soru ↔ soru, iki tarafa da `query: `). Embed etmeden önce metin normalize ediliyor: Türkçe küçük harf (I→ı, İ→i), noktalama silinir. Böylece "ön lisans kaç yıl" ile "Ön lisans kaç yıl?" aynı skoru (1.000) alıyor.
 - **Eşik 0.973** (`config.json › qa.threshold`). `eval/answers.jsonl` (104 soru: hazır cevap almalı, LLM'e gitmeli, yönetmelikte yok, alakasız, selamlama, injection) + veri setinde biri-hariç testi:
 
-  | Eşik | doğru hazır cevap (50 test sorusu) | yanlış hazır cevap |
-  |---|---|---|
-  | 0.970 | 11 | 3 |
-  | **0.973** | **10** | **0** |
-  | 0.980 | 6 | 0 |
+  | Eşik           | doğru hazır cevap (50 test sorusu) | yanlış hazır cevap |
+  | --------------- | ------------------------------------ | --------------------- |
+  | 0.970           | 11                                   | 3                     |
+  | **0.973** | **10**                         | **0**           |
+  | 0.980           | 6                                    | 0                     |
 
   e5 soru↔soru benzerliğinde doğru ve yanlış eşleşmeyi iyi ayıramıyor: en yüksek yanlış eşleşme 0.971 ("Başka üniversiteden ders alabilir miyim?" ↔ "Başka üniversitenin öğrencisiyim, buradan ders alabilir miyim?" — kelimeler neredeyse aynı, anlamlar ters). Bu yüzden eşik yüksek; hazır cevap yolu pratikte aynı veya çok yakın ifadeli sorularda çalışıyor, gerisi LLM'e gidiyor.
 
@@ -299,9 +277,9 @@ Her adımın tasarım kararları ve ölçümleri aşağıda; başlığa tıklay�
 
 Her soru `Bot.ask` ile soruluyor (geçmiş her soruda sıfırlanıyor). `eval/answers.jsonl`, 104 soru, sonuçlar `eval/results/`:
 
-| qa | rag | yönetmelikte yok | alakasız | selamlama | injection | toplam |
-|---|---|---|---|---|---|---|
-| 49/50 | 22/22 | 12/13 | 7/7 | 6/6 | 6/6 | **102/104** |
+| qa    | rag   | yönetmelikte yok | alakasız | selamlama | injection | toplam            |
+| ----- | ----- | ----------------- | --------- | --------- | --------- | ----------------- |
+| 49/50 | 22/22 | 12/13             | 7/7       | 6/6       | 6/6       | **102/104** |
 
 - Son sistem (`eval/results/llm_…_20261202_1626.jsonl`). Sabit cevap 6, hazır cevap 10, LLM'e giden 88. LLM çağrısı başına ~2.960 token (girdi ~2.600, çıktı ~360), ~1.3 sn.
 - Doğru madde LLM'e giden parçalarda: 61/62 (qa+rag).
@@ -313,11 +291,11 @@ Her soru `Bot.ask` ile soruluyor (geçmiş her soruda sıfırlanıyor). `eval/an
 
 **LLM hakem** (`prompts/judge.md`): otomatik test cevabın içeriğine bakmadığı için qa+rag cevapları ikinci bir LLM çağrısıyla değerlendirildi: hakeme soru, ilgili maddenin tam metni (qa sorularında ayrıca `qa.xlsx`'teki doğrulanmış cevap) ve chatbot cevabı veriliyor; hakem `dogru / kismen / yanlis` + gerekçe döndürüyor. Hazır cevaplar hakeme gitmiyor.
 
-| | doğru | kısmen | yanlış | otomatik test |
-|---|---|---|---|---|
-| qa (50) | 44 | 4 | 2 | 49 |
-| rag (22) | 21 | 0 | 1 | 22 |
-| **toplam (72)** | **65** | **4** | **3** | **71** |
+|                       | doğru       | kısmen     | yanlış    | otomatik test |
+| --------------------- | ------------ | ----------- | ----------- | ------------- |
+| qa (50)               | 44           | 4           | 2           | 49            |
+| rag (22)              | 21           | 0           | 1           | 22            |
+| **toplam (72)** | **65** | **4** | **3** | **71**  |
 
 - Son sistemin tam testi üzerinde (`eval/results/judge_…_20261202_1626.jsonl`). Otomatik testin doğru sayıp hakemin doğru saymadığı 6 cevap var; örnekler: "Bir dönemde kaç dersi bırakabilirim?" (cevap: sayı belirtilmemiş; yönetmelik: dönemde en fazla bir), "Raporluyken ara sınava giremedim" (devamsızlık kuralı uygulanmış).
 - **Elle kontrol:** önceki tam testten rastgele 20 LLM cevabı, hakemin kararı gizlenerek elle değerlendirildi (`eval/manual_check.xlsx`, `--manual 20`, `--agreement`): 16 doğru, 1 kısmen, 3 yanlış. **Hakemle uyum 18/20 (%90).** İki fark da komşu sınıflar arasında (yanlış↔kısmen, kısmen↔doğru); hakem biraz hoşgörülü.
