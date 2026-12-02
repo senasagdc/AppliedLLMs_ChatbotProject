@@ -4,11 +4,17 @@ Kullanım (proje kökünden):
     python test_sonuclari/grafikler.py
 
 Retrieval ve eşik grafikleri o anki indeksten yeniden hesaplanır (LLM yok, ~20 sn).
-Uçtan uca grafikleri eval/results/ altındaki kayıtlı LLM test çıktılarından okunur (aşağıdaki RUNS).
+Uçtan uca ve içerik grafikleri eval/results/ altındaki kayıtlı çıktılardan okunur (aşağıdaki RUNS / JUDGE).
+
+    1_retrieval.png   yalnız e5 ↔ hibrit (BM25 + e5), Hit@K ve MRR (eval/retrieval.jsonl, 45 soru)
+    2_esik.png        soru↔soru skor dağılımı + eşik taraması (hazır cevap eşiği 0.973)
+    3_uctan_uca.png   kategoriye göre doğru + soruların gittiği yol (sabit / hazır / LLM)
+    4_icerik.png      cevap içeriği: otomatik test ↔ LLM hakem ↔ elle kontrol
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -24,15 +30,18 @@ OUT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from config import load_config  # noqa: E402
 from qa_index import QARetriever  # noqa: E402
 from retrieval_test import chunk_key, gold_key  # noqa: E402
 from search import ChunkRetriever  # noqa: E402
 
 # Kayıtlı LLM test çıktıları: (etiket, dosya). Dosya adında reasoningEffort yok, burada elle eşleniyor.
 RUNS = {
-    "full_low": ("reasoningEffort low, yalnız e5 (101 soru)", "llm_openai_gpt-oss-120b_20261202_0214.jsonl"),
-    "full_medium": ("bot: medium + hibrit arama + selamlama (104 soru)", "llm_openai_gpt-oss-120b_20261202_1427.jsonl"),
+    "final": ("son sistem: medium + hibrit arama + selamlama (104 soru)", "llm_openai_gpt-oss-120b_20261202_1626.jsonl"),
 }
+JUDGE = "judge_openai_gpt-oss-120b_20261202_1626.jsonl"   # aynı çalıştırmanın hakem sonucu
+MANUAL = ROOT / "eval" / "manual_check.xlsx"                 # 20 cevaplık elle kontrol (hakem kararı gizli)
+MANUAL_JUDGE = "judge_openai_gpt-oss-120b_20261202_1427.jsonl"  # elle kontrolün yapıldığı çalıştırma
 THRESHOLD = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["qa"]["threshold"]
 CATS = ["qa", "rag", "not_found", "off_topic", "greeting", "injection"]
 
@@ -51,33 +60,37 @@ def bar_labels(ax, bars, fmt="{:.2f}"):
 
 
 # ---------------------------------------------------------------- 1) retrieval
-def retrieval(r: ChunkRetriever) -> None:
-    items = load_jsonl(ROOT / "eval" / "retrieval.jsonl")
+def ranks_for(r: ChunkRetriever, items: list[dict]) -> list:
     keys = [chunk_key(c) for c in r.chunks]
     _, order = r.rank_all([it["question"] for it in items])
-    ranks = []
+    out = []
     for it, row in zip(items, order):
         gold = {gold_key(it.get("source", "egitim"), a) for a in it["articles"]}
-        ranks.append(next((p + 1 for p, i in enumerate(row) if keys[i] in gold), None))
+        out.append(next((p + 1 for p, i in enumerate(row) if keys[i] in gold), None))
+    return out
 
-    groups = {"Eğitim-Öğretim Yön.": "egitim", "Ana Yönetmelik": "ana", "Tümü": None}
-    metrics = ["Hit@1", "Hit@3", "Hit@5", "MRR"]
+
+def retrieval(model) -> None:
+    items = load_jsonl(ROOT / "eval" / "retrieval.jsonl")
+    cfg = load_config()
     vals = {}
-    for name, src in groups.items():
-        rs = [x for it, x in zip(items, ranks) if src is None or it.get("source", "egitim") == src]
+    for name, on in (("yalnız e5 (anlamsal)", False), ("hibrit: BM25 + e5 (kullanılan)", True)):
+        c = copy.deepcopy(cfg)
+        c.data["retrieval"]["hybrid"]["enabled"] = on
+        rs = ranks_for(ChunkRetriever(c, model=model), items)
         n = len(rs)
-        vals[f"{name}\n({n} soru)"] = [sum(1 for x in rs if x and x <= k) / n for k in (1, 3, 5)] + \
-                                      [sum(1 / x for x in rs if x) / n]
+        vals[name] = [sum(1 for x in rs if x and x <= k) / n for k in (1, 3, 5)] + [sum(1 / x for x in rs if x) / n]
 
+    metrics = ["Hit@1", "Hit@3", "Hit@5", "MRR"]
     fig, ax = plt.subplots(figsize=(7.5, 4))
     x = np.arange(len(metrics))
-    w = 0.26
+    w = 0.36
     for i, (name, v) in enumerate(vals.items()):
-        bar_labels(ax, ax.bar(x + (i - 1) * w, v, w, label=name, color=[BLUE, ORANGE, GRAY][i]))
+        bar_labels(ax, ax.bar(x + (i - 0.5) * w, v, w, label=name, color=[GRAY, BLUE][i]))
     ax.set_xticks(x, metrics)
     ax.set_ylim(0, 1.12)
     ax.set_ylabel("oran")
-    ax.set_title(f"Retrieval: doğru madde ilk K parçada mı? (multilingual-e5-base, {len(r.chunks)} chunk)")
+    ax.set_title(f"Retrieval: doğru madde ilk K parçada mı? ({len(items)} soru, 146 chunk)")
     ax.legend(loc="lower right", fontsize=8)
     fig.tight_layout()
     fig.savefig(OUT / "1_retrieval.png", bbox_inches="tight")
@@ -144,7 +157,7 @@ def threshold(qa: QARetriever) -> None:
 
 # ---------------------------------------------------------------- 3) uçtan uca
 def end_to_end() -> None:
-    label, fname = RUNS["full_medium"]
+    label, fname = RUNS["final"]
     rows = load_jsonl(ROOT / "eval" / "results" / fname)
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4), gridspec_kw={"width_ratios": [2.2, 1]})
     ok = [sum(r["ok"] for r in rows if r["expect"] == c) for c in CATS]
@@ -169,37 +182,53 @@ def end_to_end() -> None:
     plt.close(fig)
 
 
-# ---------------------------------------------------------------- 4) low ↔ medium
-def low_vs_medium() -> None:
-    low = load_jsonl(ROOT / "eval" / "results" / RUNS["full_low"][1])
-    med = load_jsonl(ROOT / "eval" / "results" / RUNS["full_medium"][1])
-    both = ({r["question"] for r in low if r["route"] == "llm"} & {r["question"] for r in med if r["route"] == "llm"})
-    low = [r for r in low if r["question"] in both]  # iki çalıştırmada da LLM'e giden aynı sorular
-    med = [r for r in med if r["question"] in both]
+# ---------------------------------------------------------------- 4) içerik değerlendirmesi
+def content() -> None:
+    import openpyxl
+    judged = load_jsonl(ROOT / "eval" / "results" / JUDGE)
+    n = len(judged)
+    auto_ok = sum(x["auto_ok"] for x in judged)
+    j = [sum(x["verdict"] == v for x in judged) for v in ("dogru", "kismen", "yanlis")]
 
-    def mean(rs, k):
-        return sum(r[k] for r in rs) / len(rs)
+    earlier = {x["question"]: x["verdict"] for x in load_jsonl(ROOT / "eval" / "results" / MANUAL_JUDGE)}
+    human, agree = [], 0
+    for row in openpyxl.load_workbook(MANUAL).active.iter_rows(min_row=2, values_only=True):
+        v = (row[6] or "").strip().lower().replace("ğ", "g").replace("ı", "i").replace("ş", "s")
+        if v in ("dogru", "kismen", "yanlis"):
+            human.append(v)
+            agree += earlier.get(row[1]) == v
+    h = [human.count(v) for v in ("dogru", "kismen", "yanlis")]
 
-    # süre karşılaştırılmıyor: low çalıştırmasının "seconds" alanına 429 beklemeleri de girmiş
-    fig, axs = plt.subplots(1, 2, figsize=(8, 3.6))
-    for ax, (k, title, fmt) in zip(axs, [("completion_tokens", "çıktı token (ort.)", "{:.0f}"),
-                                         ("prompt_tokens", "girdi token (ort.)", "{:.0f}")]):
-        bar_labels(ax, ax.bar(["low", "medium"], [mean(low, k), mean(med, k)], color=[GRAY, BLUE]), fmt)
-        ax.set_title(title)
-    fig.suptitle(f"reasoningEffort low ↔ medium (iki testte de LLM'e giden aynı {len(low)} soru, çağrı başına)",
-                 fontsize=11)
+    labels = [f"Otomatik test\n(kaynakta doğru madde var mı)", f"LLM hakem\n(içerik, {n} cevap)",
+              f"Elle kontrol\n({len(human)} cevap, önceki test)"]
+    data = [[auto_ok, 0, n - auto_ok], j, h]
+    fig, ax = plt.subplots(figsize=(9, 3.4))
+    for i, (row, tot) in enumerate(zip(data, [n, n, len(human)])):
+        left = 0
+        for k, (val, col, name) in enumerate(zip(row, [GREEN, ORANGE, RED], ["doğru", "kısmen", "yanlış"])):
+            frac = val / tot
+            ax.barh(i, frac, left=left, color=col, label=name if i == 1 else None, height=0.55)
+            if val:
+                ax.text(left + frac / 2, i, str(val), ha="center", va="center", color="white", fontsize=9, fontweight="bold")
+            left += frac
+    ax.set_yticks(range(3), labels)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 1)
+    ax.set_xlabel("oran")
+    ax.legend(loc="upper center", fontsize=8, ncol=3, bbox_to_anchor=(0.5, -0.22), frameon=False)
+    ax.set_title(f"Cevap içeriği (qa + rag)  ·  hakem ↔ elle kontrol uyumu: {agree}/{len(human)} "
+                 f"({agree / max(len(human), 1):.0%})", loc="left", fontsize=10)
     fig.tight_layout()
-    fig.savefig(OUT / "4_low_medium.png", bbox_inches="tight")
+    fig.savefig(OUT / "4_icerik.png", bbox_inches="tight")
     plt.close(fig)
 
 
 def main() -> int:
     qa = QARetriever()
-    r = ChunkRetriever(model=qa.model)
-    retrieval(r)
+    retrieval(qa.model)
     threshold(qa)
     end_to_end()
-    low_vs_medium()
+    content()
     for p in sorted(OUT.glob("*.png")):
         print(f"→ {p.relative_to(ROOT)}")
     return 0

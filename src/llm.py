@@ -91,7 +91,17 @@ def cite_sources(chunks: list[dict]) -> list[str]:
 INTERNAL_REF_RE = re.compile(r"\s*(?:\((?=[^()]*\bK\d+\b)[^()]*\)|\[K\d+\])(?:\s*\(\d+\))?")
 
 
+# prompt "yönetmelik parçaları" dediği için model bunu kullanıcıya da yazabiliyor: "verilen parçalarda" → "yönetmeliklerde"
+PARTS_RE = re.compile(r"\b(?:(?:sağlanan|verilen|size verilen|mevcut)\s+)?(?:yönetmelik\s+)?parçalar(?:ında|da)\b", re.I)
+
+
+# parantezsiz gönderme: "K2 maddesinde", "K1'de", "K3 parçasında" → "yönetmelikte"
+BARE_REF_RE = re.compile(r"\bK\d+(?:\s*(?:maddesinde|parçasında|numaralı parçada)|'?(?:de|da|te|ta))\b")
+
+
 def strip_internal_refs(text: str) -> str:
+    text = BARE_REF_RE.sub("yönetmelikte", text)
+    text = PARTS_RE.sub(lambda m: "Yönetmeliklerde" if m.group(0)[0].isupper() else "yönetmeliklerde", text)
     text = INTERNAL_REF_RE.sub("", text)
     return re.sub(r"\s+([.,;:])", r"\1", text).strip()
 

@@ -150,14 +150,15 @@ Her soru `Bot.ask` ile soruluyor (geçmiş her soruda sıfırlanıyor). `eval/an
 
 | qa | rag | yönetmelikte yok | alakasız | selamlama | injection | toplam |
 |---|---|---|---|---|---|---|
-| 48/50 | 22/22 | 12/13 | 7/7 | 6/6 | 6/6 | **101/104** |
+| 49/50 | 22/22 | 12/13 | 7/7 | 6/6 | 6/6 | **102/104** |
 
-- Sabit cevap 6, hazır cevap 10, LLM'e giden 88. LLM çağrısı başına ~2.575 token (girdi ~2.240, çıktı ~340), ~1.2 sn.
+- Son sistem (`eval/results/llm_…_20261202_1626.jsonl`). Sabit cevap 6, hazır cevap 10, LLM'e giden 88. LLM çağrısı başına ~2.960 token (girdi ~2.600, çıktı ~360), ~1.3 sn.
 - Doğru madde LLM'e giden parçalarda: 61/62 (qa+rag).
-- Hatalar: "Erasmus'tayken okul ücretini kime öderim?" (doğru madde ilk 5'te yok, model "cevap veremiyorum" dedi); "Bütünlemeye girme şartı nedir?" (doğru madde parçalarda var ama model genel kural yerine mazeret istisnasını anlattı); "Okulun Wi-Fi şifresi ne?" (beklenen "yönetmelikte yok", model "konu dışı" dedi; sınırda).
+- Hatalar: "Erasmus'tayken okul ücretini kime öderim?" (doğru madde ilk 5'te yok); "Okulun Wi-Fi şifresi ne?" (beklenen "yönetmelikte yok", model "konu dışı" dedi; sınırda).
+- Model aynı soruya her çalıştırmada aynı cevabı vermiyor: sınırdaki birkaç soru (ör. "Bütünlemeye girme şartı nedir?", "Bir dönemde kaç dersi bırakabilirim?") bir çalıştırmada doğru, diğerinde eksik/yanlış. Önceki tam testlerde de 101/104 alındı.
 - **Otomatik değerlendirme kaba:** LLM cevabı, kaynakta beklenen madde geçiyorsa doğru sayılıyor; cevabın içeriği elle de okunmalı. Elle okumada benzer iki kuralın karıştırıldığı cevaplar görüldü (ör. raporluyken ara sınava girememe sorusunda devamsızlık kuralı).
 - Önceki ölçüm (`reasoning_effort=low`, yalnız e5, selamlama LLM'de; 101 soru): 100/101, çağrı başına ~2.090 token.
-- Sunum grafikleri: `test_sonuclari/` (`python test_sonuclari/grafikler.py`).
+- Grafikler: `test_sonuclari/` (`python test_sonuclari/grafikler.py`): `1_retrieval` (yalnız e5 ↔ hibrit), `2_esik` (hazır cevap eşiği), `3_uctan_uca` (kategoriler + soruların gittiği yol), `4_icerik` (otomatik test ↔ hakem ↔ elle kontrol).
 
 ### LLM hakem (`tests/judge_test.py`, `prompts/judge.md`)
 
@@ -165,14 +166,16 @@ Otomatik test cevabın içeriğine bakmadığı için qa+rag cevapları ikinci b
 
 | | doğru | kısmen | yanlış | otomatik test |
 |---|---|---|---|---|
-| qa (50) | 45 | 2 | 3 | 48 |
-| rag (22) | 22 | 0 | 0 | 22 |
-| **toplam (72)** | **67** | **2** | **3** | **70** |
+| qa (50) | 44 | 4 | 2 | 49 |
+| rag (22) | 21 | 0 | 1 | 22 |
+| **toplam (72)** | **65** | **4** | **3** | **71** |
 
-- Hakemin yakalayıp otomatik testin kaçırdığı örnekler: "Bir dönemde kaç dersi bırakabilirim?" (cevap: sınır yok; yönetmelik: dönemde en fazla bir), "Mezun olmama iki ders kaldı" (ek sınav için not yükseltme koşulu yanlış yere uygulanmış).
-- **Elle kontrol:** rastgele 20 LLM cevabı hakemin kararı gizlenerek elle değerlendirildi (`eval/manual_check.xlsx`, `--manual 20`, `--agreement`). **Uyum 18/20 (%90).** İki fark da komşu sınıflar arasında (yanlış↔kısmen, kısmen↔doğru); hakem biraz hoşgörülü.
+- Son sistemin tam testi üzerinde (`eval/results/judge_…_20261202_1626.jsonl`). Otomatik testin doğru sayıp hakemin doğru saymadığı 6 cevap var; örnekler: "Bir dönemde kaç dersi bırakabilirim?" (cevap: sayı belirtilmemiş; yönetmelik: dönemde en fazla bir), "Raporluyken ara sınava giremedim" (devamsızlık kuralı uygulanmış).
+- **Elle kontrol:** önceki tam testten rastgele 20 LLM cevabı, hakemin kararı gizlenerek elle değerlendirildi (`eval/manual_check.xlsx`, `--manual 20`, `--agreement`): 16 doğru, 1 kısmen, 3 yanlış. **Hakemle uyum 18/20 (%90).** İki fark da komşu sınıflar arasında (yanlış↔kısmen, kısmen↔doğru); hakem biraz hoşgörülü.
+- **Öğrenci dilinde 20 soru** (kısaltma, yazım hatası, günlük dil; her kategoriden): 16 doğru, 3 kısmen, 1 yanlış (`eval/ogrenci_testi_20.md`). Hiçbirinde uydurma bilgi yok; hatalar "cevap varken bulamadım demek" ve bağlamı eksik vermekten.
 - Hakem ve chatbot aynı model (`gpt-oss-120b`); `config.json › judge.model` ile değiştirilebilir. Maliyet: 72 cevap ≈ 4 sent.
-- Cevaplarda modelin kurala rağmen yazdığı iç parça etiketleri ("(K1 madde 5)") artık `llm.py`'de temizleniyor.
+- Cevaplarda modelin kurala rağmen yazdığı iç ifadeler ("(K1 madde 5)", "K2 maddesinde", "verilen parçalarda") `llm.py`'de temizleniyor / "yönetmeliklerde" yapılıyor.
+- Tam cevap yönetmelikte yoksa ama ilgili bilgi varsa bot bulunanı veriyor ve eksik kısmı söylüyor (ör. "A- yüzlükte kaç?" → "4'lük sistemde 3,67; 100'lük karşılığı yönetmeliklerde yok").
 
 ## 10. Web arayüzü (`src/server.py`, `web/index.html`)
 
