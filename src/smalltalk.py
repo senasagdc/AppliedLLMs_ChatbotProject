@@ -18,14 +18,18 @@ PHRASES = {
                  "who are you", "what can you do", "what is your name", "help"],
     "thanks": ["teşekkürler", "çok teşekkürler", "teşekkür ederim", "çok teşekkür ederim", "teşekkür", "tşk",
                "sağol", "sağ ol", "sağolun", "sağ olun", "eyvallah", "thanks", "thank you", "thank you very much"],
+    "howareyou": ["nasılsın", "nasılsınız", "naber", "nbr", "ne haber", "napıyorsun", "naptın", "nasıl gidiyor",
+                  "iyi misin", "keyifler nasıl", "ne var ne yok", "how are you", "how is it going"],
     "bye": ["görüşürüz", "hoşça kal", "hoşçakal", "hoşça kalın", "iyi çalışmalar", "bye", "goodbye", "see you"],
     "greeting": ["merhaba", "merhabalar", "selam", "selamlar", "slm", "mrb", "günaydın", "iyi günler",
-                 "iyi akşamlar", "iyi geceler", "selamün aleyküm", "nasılsın", "nasılsınız", "naber", "ne haber",
-                 "hey", "hi", "hello", "good morning", "good evening", "how are you"],
+                 "iyi akşamlar", "iyi geceler", "selamün aleyküm", "selamun aleyküm", "selamun aleykum",
+                 "selamün aleykümm", "selamın aleyküm", "selamünaleyküm", "selamunaleykum", "aleyküm selam",
+                 "aleykum selam", "sa", "hey", "hi", "hello", "good morning", "good evening"],
 }
 FILLER = {"hocam", "dostum", "bot", "asistan", "canım", "ya", "acaba", "sana", "size", "çok", "de", "da",
+          "kardeş", "kardeşim", "kanka", "kankam", "abi", "abla", "arkadaşlar", "herkese", "millet",
           "peki", "o", "zaman", "ve", "and", "there", "very", "much"}
-PRIORITY = ["identity", "thanks", "bye", "greeting"]
+PRIORITY = ["identity", "howareyou", "thanks", "bye", "greeting"]
 
 REPLIES = {
     "tr": {
@@ -37,6 +41,9 @@ REPLIES = {
                     "sınavlar, notlar, mezuniyet ve üniversitenin yönetimiyle ilgili sorularınızı cevaplarım. "
                     "Her cevabın altında dayandığım maddeyi gösteririm. Yönetmeliklerde olmayan konularda bilgi "
                     "veremem.",
+        "howareyou": "Merhaba! İyiyim, teşekkür ederim, sorduğun için sağ ol! 😊 Sen nasılsın? Bahçeşehir Üniversitesi "
+                     "yönetmelikleriyle ilgili merak ettiğin bir şey varsa sorabilirsin; örneğin dersten çekilme, "
+                     "sınavlar, notlar veya kayıt dondurma.",
         "thanks": "Rica ederim! Başka bir sorunuz olursa yardımcı olmaya hazırım.",
         "bye": "Görüşmek üzere, iyi çalışmalar!",
     },
@@ -49,6 +56,9 @@ REPLIES = {
                     "answer questions about registration, courses, exams, grades, graduation and university "
                     "governance. Each answer shows the article it is based on. I cannot give information on topics "
                     "outside these regulations.",
+        "howareyou": "Hi! I'm doing well, thanks for asking! 😊 How are you? If you have a question about Bahçeşehir "
+                     "University's regulations, feel free to ask; for example course withdrawal, exams, grades or "
+                     "freezing registration.",
         "thanks": "You're welcome! Let me know if you have another question.",
         "bye": "Goodbye, good luck with your studies!",
     },
@@ -56,7 +66,7 @@ REPLIES = {
 
 
 def detect(text: str) -> str | None:
-    """→ "identity" | "thanks" | "bye" | "greeting" | None (mesajda başka içerik varsa None)."""
+    """→ "identity" | "howareyou" | "thanks" | "bye" | "greeting" | None (mesajda başka içerik varsa None)."""
     words = normalize(text).split()
     if not words:
         return None

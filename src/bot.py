@@ -52,6 +52,7 @@ class BotReply:
     sources: list[str] = field(default_factory=list)
     found: bool = True
     off_topic: bool = False             # LLM: soru yönetmeliklerle ilgisiz
+    small_talk: bool = False            # LLM: kural listesinde olmayan selamlaşma/teşekkür, kısa karşılık
     refs: list[dict] = field(default_factory=list)        # LLM'in dayandığı parçalar (test için)
     hits: list[dict] = field(default_factory=list)        # LLM'e giden aday parçalar (test için)
     qa_id: str = ""                     # hazır cevabın grubu
@@ -96,7 +97,7 @@ class Bot:
         if not self.history:
             return False
         words = normalize(question).split()
-        return len(words) <= 4 or (bool(words) and words[0] in FOLLOW_START) or bool(FOLLOW_WORDS & set(words))
+        return len(words) <= 2 or (bool(words) and words[0] in FOLLOW_START) or bool(FOLLOW_WORDS & set(words))
 
     def qa_sources(self, m: dict) -> list[str]:
         """Hazır cevabın kaynağı: qa.xlsx › kaynak + madde → belgenin tam adı."""
@@ -126,10 +127,19 @@ class Bot:
             self.remember(question, reply.answer)
             return reply
 
-        # 2) arama: takip sorusunda önceki soru da eklenir
+        # 2) arama: takip sorusunda hem soru tek başına hem önceki soruyla birlikte aranır, sonuçlar sırayla
+        #    harmanlanır (soru aslında bağımsızsa kendi sonuçları kaybolmasın)
         follow = self.is_follow_up(question)
-        query = f"{self.history[-1][0]} {question}" if follow else question
-        hits = self.chunks.search(query, self.llm.top_n)
+        hits = self.chunks.search(question, self.llm.top_n)
+        if follow:
+            joint = self.chunks.search(f"{self.history[-1][0]} {question}", self.llm.top_n)
+            merged, seen = [], set()
+            for pair in zip(joint, hits):
+                for h in pair:
+                    if h["id"] not in seen:
+                        seen.add(h["id"])
+                        merged.append(h)
+            hits = merged[: self.llm.top_n]
 
         # 3) LLM: parçalar + geçmiş + soru
         history = self.history_for_llm()
@@ -139,11 +149,12 @@ class Bot:
             # hata cevabı geçmişe eklenmez
             return BotReply(answer=BUSY[language], route="hata", found=False, qa_score=m["score"],
                             follow_up=follow, error=str(e))
-        reply = BotReply(answer=res.answer, route="llm", sources=res.sources, found=res.found, off_topic=res.off_topic,
+        reply = BotReply(answer=res.answer, route="llm", sources=res.sources, found=res.found, off_topic=res.off_topic, small_talk=res.small_talk,
                          qa_score=m["score"], follow_up=follow, candidates=[h["id"] for h in hits],
                          refs=res.refs, hits=hits, llm_result=res,
                          tokens=res.prompt_tokens + res.completion_tokens, history_turns=len(history))
-        self.remember(question, reply.answer)
+        if not res.small_talk:       # sohbet karşılıkları geçmişe girmez (sabit selamlamalar gibi)
+            self.remember(question, reply.answer)
         return reply
 
 
@@ -190,7 +201,7 @@ def main() -> int:
         if r.error:
             info += f" · {r.error}"
         if r.route == "llm" and not r.found:
-            info += " · konu dışı" if r.off_topic else " · yönetmelikte yok"
+            info += " · sohbet (LLM)" if r.small_talk else (" · konu dışı" if r.off_topic else " · yönetmelikte yok")
         print(f"     [{info}]\n")
     return 0
 

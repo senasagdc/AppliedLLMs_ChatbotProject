@@ -17,7 +17,7 @@ Mesaj yapısı (prompt injection'a karşı: kullanıcı girdisi ve parçalar VER
     user/asst  (varsa) son 2-3 soru-cevap
     user       "KULLANICI SORUSU" — <soru>…</soru>
 
-Çıktı: {"answer": str, "found": bool, "off_topic": bool, "refs": ["K1", …]}. json.loads + doğrulama. LLM madde numarası
+Çıktı: {"answer": str, "found": bool, "off_topic": bool, "small_talk": bool, "refs": ["K1", …]}. json.loads + doğrulama. LLM madde numarası
 yazmaz, yalnızca parça etiketi seçer; kaynak gösterimi koddan üretilir (uydurma madde olamaz).
 """
 
@@ -59,7 +59,8 @@ class LLMAnswer:
     answer: str
     found: bool
     sources: list[str]
-    off_topic: bool = False            # found=false ve soru yönetmeliklerle ilgisiz                 # "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6"
+    off_topic: bool = False            # found=false ve soru yönetmeliklerle ilgisiz
+    small_talk: bool = False           # selamlaşma/teşekkür: answer modelin kısa karşılığı (kural listesinin yedeği)                 # "Bahçeşehir Üniversitesi Ana Yönetmeliği, Madde 6"
     refs: list[dict] = field(default_factory=list)   # kullanılan chunk'lar
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -84,6 +85,15 @@ def cite_sources(chunks: list[dict]) -> list[str]:
         parts = ([f"Madde {', '.join(map(str, arts))}"] if arts else []) + other
         out.append(f"{doc}, {', '.join(parts)}")
     return out
+
+
+# model kurala rağmen cevaba iç parça etiketlerini yazabiliyor: "(K1 madde 5; K3 madde 7)", "(K1) (5)", "[K2]"
+INTERNAL_REF_RE = re.compile(r"\s*(?:\((?=[^()]*\bK\d+\b)[^()]*\)|\[K\d+\])(?:\s*\(\d+\))?")
+
+
+def strip_internal_refs(text: str) -> str:
+    text = INTERNAL_REF_RE.sub("", text)
+    return re.sub(r"\s+([.,;:])", r"\1", text).strip()
 
 
 def clean_user_text(text: str) -> str:
@@ -185,8 +195,8 @@ class LLMClient:
                 raise LLMError(f"API hatası {e.status_code}: {e}") from e
         raise LLMError("API 5 denemede cevap vermedi (limit veya bağlantı).")
 
-    def parse(self, raw: str, chunks: list[dict], language: str) -> tuple[str, bool, bool, list[dict], list[str]]:
-        """JSON'u okur ve doğrular → (cevap, found, off_topic, kullanılan chunk'lar, uyarılar)."""
+    def parse(self, raw: str, chunks: list[dict], language: str) -> tuple[str, bool, bool, bool, list[dict], list[str]]:
+        """JSON'u okur ve doğrular → (cevap, found, off_topic, small_talk, kullanılan chunk'lar, uyarılar)."""
         warnings = []
         try:
             data = json.loads(raw)
@@ -201,10 +211,14 @@ class LLMClient:
         answer = data.get("answer")
         found = data.get("found")
         refs = data.get("refs", [])
-        off_topic = data.get("off_topic", False)
-        if not isinstance(off_topic, bool):
-            warnings.append(f"off_topic bool değil ({off_topic!r})")
-            off_topic = str(off_topic).strip().lower() in ("true", "1", "evet", "yes")
+        flags = {}
+        for name in ("off_topic", "small_talk"):
+            v = data.get(name, False)
+            if not isinstance(v, bool):
+                warnings.append(f"{name} bool değil ({v!r})")
+                v = str(v).strip().lower() in ("true", "1", "evet", "yes")
+            flags[name] = v
+        off_topic, small_talk = flags["off_topic"], flags["small_talk"]
         if not isinstance(answer, str):
             warnings.append("answer metin değil")
             answer = "" if answer is None else str(answer)
@@ -231,10 +245,17 @@ class LLMClient:
         if found and not used:
             warnings.append("found=true ama refs boş → kaynak gösterilemiyor")
         if found:
-            off_topic = False
+            off_topic = small_talk = False
+            cleaned = strip_internal_refs(answer)
+            if cleaned != answer.strip():
+                warnings.append("cevaptan iç parça etiketleri silindi")
+                answer = cleaned
+        elif small_talk and answer.strip() and len(answer) <= 400:
+            off_topic, used = False, []      # modelin kısa sohbet karşılığı olduğu gibi kalır
         else:
+            small_talk = False
             answer, used = (OFF_TOPIC if off_topic else NOT_FOUND)[language], []
-        return answer.strip(), found, off_topic, used, warnings
+        return answer.strip(), found, off_topic, small_talk, used, warnings
 
     def ask(self, question: str, chunks: list[dict], history: list[tuple[str, str]] | None = None,
             language: str | None = None) -> LLMAnswer:
@@ -242,9 +263,9 @@ class LLMClient:
         messages = self.build_messages(question, chunks, history, language)
         resp, seconds = self._call(messages)
         raw = resp.choices[0].message.content or ""
-        answer, found, off_topic, used, warnings = self.parse(raw, chunks, language)
+        answer, found, off_topic, small_talk, used, warnings = self.parse(raw, chunks, language)
         usage = resp.usage
-        return LLMAnswer(answer=answer, found=found, sources=cite_sources(used), refs=used, off_topic=off_topic,
+        return LLMAnswer(answer=answer, found=found, sources=cite_sources(used), refs=used, off_topic=off_topic, small_talk=small_talk,
                          prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
                          completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
                          seconds=seconds, raw=raw, warnings=warnings)

@@ -6,3 +6,5 @@ openpyxl>=3.1             # data/qa.xlsx
 openai>=1.40               # OpenAI-compatible LLM istemcisi (Groq)
 rank_bm25>=0.2           # hibrit arama (BM25)
 matplotlib>=3.8          # test_sonuclari/grafikler.py
+fastapi>=0.110            # web arayüzü sunucusu (src/server.py)
+uvicorn>=0.29

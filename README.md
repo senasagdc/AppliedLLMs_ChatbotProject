@@ -19,13 +19,14 @@ COP4921 Applied Large Language Models dönem projesi: Bahçeşehir Üniversitesi
 - [x] 6 Soru-cevap veri seti + ikinci FAISS indeksi (eşik üstü → hazır cevap, LLM yok)
 - [x] 7 Eşik altı → ilk n chunk + LLM çağrısı (`openai/gpt-oss-120b`, OpenRouter üzerinden Groq)
 - [x] 8 Sohbet botu: konuşma geçmişi (son 3 soru-cevap), selamlama, "cevap veremiyorum" / konu dışı
-- [ ] 9 Arayüz (Gradio)
+- [x] 9 Web arayüzü (FastAPI + HTML/CSS/JS)
 - [ ] 10 Rapor
 
 ```
 data/*.pdf   → src/chunk.py    → index/chunks.json → src/embed.py → index/chunks.faiss + chunks_meta.json
 data/qa.xlsx → src/qa_index.py → index/qa.faiss + qa_meta.json
 soru → src/bot.py (smalltalk → qa_index → search → llm) → cevap + kaynak
+tarayıcı (web/index.html) ⇄ src/server.py (/api/chat) → Bot
 ```
 
 ## Çalıştırma
@@ -43,6 +44,8 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/qa_index.py --ask "Kaç dersten çekilebilirim?"
 .venv/bin/python src/llm.py "Rektör ne zaman görevden alınabilir?"   # .env › OPENROUTER_API_KEY gerekir
 .venv/bin/python src/bot.py                                       # terminalde sohbet (/sıfırla, /çık)
+.venv/bin/python src/server.py                                    # web arayüzü: http://localhost:8000
+.venv/bin/python tests/judge_test.py                              # LLM hakem (cevap içeriği)
 .venv/bin/python tests/llm_test.py                                 # uçtan uca (104 soru)
 .venv/bin/python test_sonuclari/grafikler.py                     # sunum grafikleri
 ```
@@ -133,9 +136,9 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 `Bot.ask(soru)` hocanın akışının tamamını yürütüyor; arayüz ve uçtan uca test bunu kullanıyor.
 
-1. **Selamlama / teşekkür / vedalaşma / "sen kimsin, ne yapabilirsin"** (`smalltalk.py`): kalıp listesiyle yakalanıyor, LLM'siz sabit cevap. Mesajda başka içerik varsa ("Merhaba, dersten çekilme süresi ne?") yakalanmıyor, normal akışa gidiyor. Sabit cevaplar geçmişe eklenmiyor.
+1. **Selamlama / teşekkür / vedalaşma / "sen kimsin, ne yapabilirsin"** (`smalltalk.py`): kalıp listesiyle yakalanıyor, LLM'siz sabit cevap. Mesajda başka içerik varsa ("Merhaba, dersten çekilme süresi ne?") yakalanmıyor, normal akışa gidiyor. Sabit cevaplar geçmişe eklenmiyor. **Yedek:** listede olmayan selamlaşma/teşekkür ("slmlar kanka naber", "hayırlı akşamlar") LLM'e gidiyor; model `small_talk: true` ile 1-2 cümlelik doğal bir karşılık yazıyor (şiir, kod, genel bilgi gibi istekler `off_topic` kalıyor).
 2. **Hazır cevap:** soru-cevap skoru ≥ 0.973 → `qa.xlsx` cevabı, kaynak belgenin tam adıyla. Yalnızca Türkçede (veri seti Türkçe); İngilizce sorular LLM'e gidiyor.
-3. **Arama:** ilk 5 parça (hibrit). **Takip sorusu** (4 kelime veya daha kısa, ya da "peki", "bunu", "onun" gibi gönderme içeren) ise aramaya önceki soru da ekleniyor: "Peki lisansta?" tek başına aranınca anlamsız.
+3. **Arama:** ilk 5 parça (hibrit). **Takip sorusu** (2 kelime veya daha kısa, "peki"/"ya" ile başlayan ya da "bunu", "onun" gibi gönderme içeren) ise arama hem sorunun kendisiyle hem önceki soruyla birlikte yapılıp sonuçlar sırayla harmanlanıyor: "Peki lisansta?" tek başına aranınca anlamsız; bağımsız bir soru yanlışlıkla takip sanılırsa da kendi sonuçları kaybolmuyor.
 4. **LLM:** parçalar + **konuşma geçmişi** + soru. Geçmiş: son 3 soru-cevap, toplamı en çok 800 token (`config.json › bot`); aşılırsa en eski tur düşüyor. Token sayımı e5 tokenizer'ıyla (yaklaşık).
 5. **Hata:** API hatası/kota → "Şu anda cevap veremiyorum, biraz sonra tekrar deneyin"; program çökmüyor, hatalı tur geçmişe eklenmiyor.
 
@@ -156,6 +159,32 @@ Her soru `Bot.ask` ile soruluyor (geçmiş her soruda sıfırlanıyor). `eval/an
 - Önceki ölçüm (`reasoning_effort=low`, yalnız e5, selamlama LLM'de; 101 soru): 100/101, çağrı başına ~2.090 token.
 - Sunum grafikleri: `test_sonuclari/` (`python test_sonuclari/grafikler.py`).
 
+### LLM hakem (`tests/judge_test.py`, `prompts/judge.md`)
+
+Otomatik test cevabın içeriğine bakmadığı için qa+rag cevapları ikinci bir LLM çağrısıyla değerlendirildi: hakeme soru, ilgili maddenin tam metni (qa sorularında ayrıca `qa.xlsx`'teki doğrulanmış cevap) ve chatbot cevabı veriliyor; hakem `dogru / kismen / yanlis` + gerekçe döndürüyor. Hazır cevaplar hakeme gitmiyor.
+
+| | doğru | kısmen | yanlış | otomatik test |
+|---|---|---|---|---|
+| qa (50) | 45 | 2 | 3 | 48 |
+| rag (22) | 22 | 0 | 0 | 22 |
+| **toplam (72)** | **67** | **2** | **3** | **70** |
+
+- Hakemin yakalayıp otomatik testin kaçırdığı örnekler: "Bir dönemde kaç dersi bırakabilirim?" (cevap: sınır yok; yönetmelik: dönemde en fazla bir), "Mezun olmama iki ders kaldı" (ek sınav için not yükseltme koşulu yanlış yere uygulanmış).
+- **Elle kontrol:** rastgele 20 LLM cevabı hakemin kararı gizlenerek elle değerlendirildi (`eval/manual_check.xlsx`, `--manual 20`, `--agreement`). **Uyum 18/20 (%90).** İki fark da komşu sınıflar arasında (yanlış↔kısmen, kısmen↔doğru); hakem biraz hoşgörülü.
+- Hakem ve chatbot aynı model (`gpt-oss-120b`); `config.json › judge.model` ile değiştirilebilir. Maliyet: 72 cevap ≈ 4 sent.
+- Cevaplarda modelin kurala rağmen yazdığı iç parça etiketleri ("(K1 madde 5)") artık `llm.py`'de temizleniyor.
+
+## 10. Web arayüzü (`src/server.py`, `web/index.html`)
+
+- **Sunucu:** FastAPI. `/` sayfayı, `/api/chat` bot'u sunuyor. Durumsuz: konuşma geçmişi tarayıcıda tutuluyor, her istekte son 3 tur gönderiliyor. Tek `Bot` nesnesi, istekler sırayla. Kötüye kullanıma karşı IP başına 10 dakikada 30 istek ve 1000 karakter mesaj sınırı.
+- **Ön yüz:** tek HTML dosyası (CSS + JS, kütüphane yok). Renkler logodan: `#004F9E` (koyu mavi), `#009EE2` (açık mavi), beyaz, koyu lacivert metin.
+  - Açılış ekranı saate göre selamlıyor (günaydın / iyi günler / iyi akşamlar / iyi geceler) ve tarihe göre döneme uygun not + öneri kartları gösteriyor (final dönemi, dönem başı, ara sınav dönemi, yaz okulu).
+  - "Yazıyor…" göstergesi, cevabın altında kaynak etiketleri (belge + madde), "Doğrulanmış cevap" (hazır) / "Yönetmelik metninden üretildi" (LLM) etiketi, kopyala, hata durumunda "tekrar dene".
+  - Kenar çubuğunda konu kısayolları, TR/EN seçimi, "yeni sohbet" ve "resmî hizmet değildir" notu. Mobilde kenar çubuğu menüye dönüşüyor.
+- **Arkadaşlarla paylaşım:** aynı Wi-Fi'de `python src/server.py --host 0.0.0.0` → `http://<bilgisayarın IP'si>:8000`. Uzaktan: `cloudflared tunnel --url http://localhost:8000` geçici bir https bağlantısı verir (bilgisayar açık kaldıkça çalışır). Her soru OpenRouter kredisinden harcar; anahtarın kredi sınırı ve sunucudaki istek sınırı maliyeti sınırlıyor.
+- İlk deneme Gradio'ydu; görünüm ve paylaşım ihtiyacı için yerine bu arayüz yazıldı.
+- **Logo repoda yok** (`assets/` git'e girmiyor). Logolu görünüm için `assets/bau_logo.png` (tam logo) ve `assets/bau_mark.png` (yalnızca elmas işareti, kare) eklenmeli; yoksa sayfa logosuz çalışır.
+
 ## Klasör yapısı
 
 ```
@@ -175,8 +204,13 @@ AppliedLLMs_ChatbotProject/
 │   ├── qa_index.py          # 6 (QARetriever, normalize)
 │   ├── llm.py               # 7 (LLMClient)
 │   ├── smalltalk.py         # 8 (selamlama, "sen kimsin")
-│   └── bot.py               # 8 (Bot: tüm akış + konuşma geçmişi)
-├── prompts/system.md        # system prompt
+│   ├── bot.py               # 8 (Bot: tüm akış + konuşma geçmişi)
+│   └── server.py            # 10 (FastAPI: web arayüzü + /api/chat)
+├── web/index.html           # 10 (arayüz)
+├── assets/                  # logo
+├── prompts/
+│   ├── system.md            # chatbot system prompt
+│   └── judge.md             # LLM hakem prompt'u
 ├── eval/
 │   ├── retrieval.jsonl      # retrieval soru seti
 │   ├── answers.jsonl        # eşik / uçtan uca soru seti
@@ -185,6 +219,7 @@ AppliedLLMs_ChatbotProject/
 ├── tests/
 │   ├── retrieval_test.py    # Hit@K, MRR
 │   ├── threshold_test.py    # eşik taraması
-│   └── llm_test.py          # uçtan uca (Bot üzerinden)
+│   ├── llm_test.py          # uçtan uca (Bot üzerinden)
+│   └── judge_test.py        # LLM hakem + elle kontrol uyumu
 └── index/                   # üretilen dosyalar (git'e girmez)
 ```
